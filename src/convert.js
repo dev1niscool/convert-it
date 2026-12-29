@@ -4,19 +4,28 @@ import { canvas, encode, imageConvert } from './images.js'
 function worker(job, signal, progress, media = false) {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
-    const thread = media
-      ? new Worker('./media-worker.js')
-      : new Worker('./pdf-worker.js', { type: 'module' })
+    const qpdf = ['open', 'restore', 'protect', 'optimize'].includes(job.task)
+    const thread = qpdf
+      ? new Worker('./qpdf-worker.js')
+      : media
+        ? new Worker('./media-worker.js')
+        : new Worker('./pdf-worker.js', { type: 'module' })
     const cancel = () => end(null, 'Processing cancelled.')
     const timeout = setTimeout(
       () => end(null, 'This file took too long. Try a smaller one.'),
       media ? 1800000 : 180000,
     )
-    function end(result, error) {
+    function end(result, error, details = {}) {
       clearTimeout(timeout)
       signal.removeEventListener('abort', cancel)
       thread.terminate()
-      if (error) reject(Error(error))
+      if (error)
+        reject(
+          Object.assign(Error(error), {
+            lockedIndex: details.lockedIndex,
+            invalidPassword: details.invalidPassword,
+          }),
+        )
       else
         resolve(
           new Blob([result], { type: media ? 'application/octet-stream' : 'application/pdf' }),
@@ -25,7 +34,7 @@ function worker(job, signal, progress, media = false) {
     signal.addEventListener('abort', cancel, { once: true })
     thread.onmessage = ({ data }) => {
       if (data.progress != null) progress(data.progress)
-      else end(data.result, data.error)
+      else end(data.result, data.error, data)
     }
     thread.onerror = () =>
       end(null, 'Could not load the conversion engine. Refresh the page and try again.')
@@ -45,7 +54,7 @@ export async function bundle(items) {
   }
   return new Blob([zipSync(entries, { level: 0 })], { type: 'application/zip' })
 }
-async function readPDF(file, signal, visit, firstOnly = false) {
+async function readPDF(file, signal, visit, { firstOnly = false, ask } = {}) {
   signal.throwIfAborted()
   const lib = await import('./vendor/build/pdf.min.mjs')
   const base = new URL('./vendor/', import.meta.url).href
@@ -59,6 +68,17 @@ async function readPDF(file, signal, visit, firstOnly = false) {
     wasmUrl: base + 'wasm/',
     iccUrl: base + 'iccs/',
   })
+  let cancelled = false
+  if (ask)
+    job.onPassword = async (update, reason) => {
+      try {
+        const password = await ask(file.name, reason === lib.PasswordResponses.INCORRECT_PASSWORD)
+        update(password)
+      } catch (error) {
+        cancelled = true
+        update(error)
+      }
+    }
   const cancel = () => job.destroy()
   signal.addEventListener('abort', cancel, { once: true })
   try {
@@ -72,7 +92,9 @@ async function readPDF(file, signal, visit, firstOnly = false) {
       if (firstOnly) break
     }
   } catch (e) {
-    if (e.name === 'PasswordException') throw Error('Unlock password-protected PDFs first.')
+    if (cancelled) throw Error('Password entry cancelled.')
+    if (e.name === 'PasswordException')
+      throw Object.assign(Error('This PDF requires a password.'), { lockedIndex: 0 })
     throw e
   } finally {
     signal.removeEventListener('abort', cancel)
@@ -91,14 +113,55 @@ async function render(page, limit, scale, to) {
   c.width = c.height = 0
   return { file: await encode(out, to || 'jpg', to ? 0.93 : 0.34), width, height }
 }
-async function compress(file, level, signal, progress) {
+// Retry only the specific document that requested authentication. Credentials
+// and decrypted files stay scoped to this operation, outside the file queue.
+async function openProtected(file, signal, ask) {
+  let retry = false
+  while (true) {
+    signal.throwIfAborted()
+    const password = await ask(file.name, retry)
+    try {
+      const opened = await worker({ task: 'open', file, password }, signal)
+      return { file: new File([opened], file.name, { type: 'application/pdf' }), password }
+    } catch (error) {
+      if (!error.invalidPassword) throw error
+      retry = true
+    }
+  }
+}
+async function compress(source, level, signal, progress, { keepText = true, ask }) {
   const extreme = level === 'extreme'
-  const compact = await worker({ task: 'compress', files: [file], level }, signal, (p) =>
-    progress(p * (extreme ? 0.35 : 1)),
-  )
+  const allowFlatten = extreme && !keepText
+  const shrink = (file) =>
+    worker({ task: 'compress', files: [file], level }, signal, (p) =>
+      progress(p * (extreme ? 0.35 : 1)),
+    )
+  let file = source,
+    password,
+    compact
+  try {
+    compact = await shrink(file)
+  } catch (error) {
+    if (error.lockedIndex !== 0 || !ask) throw error
+    const opened = await openProtected(source, signal, ask)
+    file = opened.file
+    password = opened.password
+    compact = await shrink(file)
+  }
+  if (extreme) {
+    // Recompress lossless streams and remove unreachable objects without
+    // rendering pages. Keep the native text objects, font maps and vectors.
+    try {
+      const optimized = await worker({ task: 'optimize', file: compact }, signal)
+      if (optimized.size < compact.size) compact = optimized
+    } catch {
+      signal.throwIfAborted()
+    } // The native PDF is still a valid candidate.
+    progress(allowFlatten ? 0.45 : 0.95)
+  }
   let best = compact.size < file.size ? compact : null,
     flattened = false
-  if (extreme) {
+  if (allowFlatten) {
     const pages = []
     let total = 0
     const cutoff = Error()
@@ -108,7 +171,7 @@ async function compress(file, level, signal, progress) {
         total += rendered.file.size
         if (total >= (best || file).size) throw cutoff
         pages.push(rendered)
-        progress(0.35 + (0.55 * n) / count)
+        progress(0.45 + (0.45 * n) / count)
       })
       const flat = await worker({ task: 'pictures', files: pages }, signal, (p) =>
         progress(0.9 + 0.1 * p),
@@ -122,23 +185,35 @@ async function compress(file, level, signal, progress) {
       if (error !== cutoff && !best) throw error
     }
   }
-  return {
-    blob: best || file,
-    note: best
-      ? (best.size > file.size * 0.9995 ? '<0.1' : (100 * (1 - best.size / file.size)).toFixed(1)) +
-        '% smaller' +
-        (flattened ? ' · Flattened' : '')
-      : 'Already optimized · Original kept',
+  const protectedInput = password !== undefined
+  if (protectedInput) {
+    const restored = await worker({ task: 'restore', file: best || file, source, password }, signal)
+    best = restored.size < source.size ? restored : null
   }
+  progress(1)
+  const percent = best ? 100 * (1 - best.size / source.size) : 0
+  const note = best
+    ? (percent < 0.05 ? '<0.1' : percent.toFixed(1)) +
+      '% smaller' +
+      (flattened ? ' · Flattened' : '')
+    : 'Already optimized · Original kept'
+  return { blob: best || source, note: note + (protectedInput ? ' · Password protected' : '') }
 }
-async function getText(file, ext, signal, progress) {
+async function getText(file, ext, signal, progress, ask) {
   if (ext === 'pdf') {
     const pages = []
-    await readPDF(file, signal, async (page, n, count) => {
-      const content = await page.getTextContent()
-      pages.push(content.items.map((item) => (item.str || '') + (item.hasEOL ? '\n' : '')).join(''))
-      progress(n / count)
-    })
+    await readPDF(
+      file,
+      signal,
+      async (page, n, count) => {
+        const content = await page.getTextContent()
+        pages.push(
+          content.items.map((item) => (item.str || '') + (item.hasEOL ? '\n' : '')).join(''),
+        )
+        progress(n / count)
+      },
+      { ask },
+    )
     if (!pages.join('').trim()) throw Error('No selectable text found. Scanned PDFs need OCR.')
     return pages.join('\n\n')
   }
@@ -195,11 +270,14 @@ async function word(text) {
     { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
   )
 }
-export async function processFile({ file, to }, mode, level, signal, progress) {
+export async function processFile({ file, to }, mode, level, signal, progress, options = {}) {
   const { category, ext, outputs } = formats(file.name)
   const base = file.name.slice(0, -1 - ext.length) || 'converted'
   if (mode === 'compress')
-    return { ...(await compress(file, level, signal, progress)), name: base + '-compressed.pdf' }
+    return {
+      ...(await compress(file, level, signal, progress, options)),
+      name: base + '-compressed.pdf',
+    }
   if (!outputs.includes(to)) throw Error('Unsupported output format.')
   const name = base + '.' + to
   let blob
@@ -212,18 +290,23 @@ export async function processFile({ file, to }, mode, level, signal, progress) {
         : await imageConvert(file, to)
   } else if (ext === 'pdf' && ['png', 'jpg', 'webp'].includes(to)) {
     const pages = []
-    await readPDF(file, signal, async (page, n, count) => {
-      const rendered = await render(page, 4096, 2, to)
-      pages.push({
-        name: base + '-' + String(n).padStart(String(count).length, '0') + '.' + to,
-        blob: rendered.file,
-      })
-      progress(n / count)
-    })
+    await readPDF(
+      file,
+      signal,
+      async (page, n, count) => {
+        const rendered = await render(page, 4096, 2, to)
+        pages.push({
+          name: base + '-' + String(n).padStart(String(count).length, '0') + '.' + to,
+          blob: rendered.file,
+        })
+        progress(n / count)
+      },
+      { ask: options.ask },
+    )
     if (pages.length > 1) return { name: base + '-' + to + '.zip', blob: await bundle(pages) }
     blob = pages[0].blob
   } else {
-    let text = await getText(file, ext, signal, progress)
+    let text = await getText(file, ext, signal, progress, options.ask)
     if (category === 'Data') text = dataConvert(text, ext, to)
     if (to === 'pdf') blob = await worker({ task: 'text', text }, signal, progress)
     else if (to === 'docx') blob = await word(text)
@@ -231,8 +314,25 @@ export async function processFile({ file, to }, mode, level, signal, progress) {
   }
   return { name, blob }
 }
-export function merge(files, signal, progress) {
-  return worker({ task: 'merge', files }, signal, progress)
+export async function merge(files, signal, progress, ask) {
+  const inputs = [...files]
+  const opened = new Set()
+  let blob
+  while (!blob) {
+    try {
+      blob = await worker({ task: 'merge', files: inputs }, signal, progress)
+    } catch (error) {
+      const i = error.lockedIndex
+      if (!Number.isInteger(i) || opened.has(i) || !ask) throw error
+      inputs[i] = (await openProtected(files[i], signal, ask)).file
+      opened.add(i)
+    }
+  }
+  if (opened.size) {
+    const password = await ask('merged.pdf', false, true)
+    blob = await worker({ task: 'protect', file: blob, password }, signal)
+  }
+  return { blob, protected: opened.size > 0 }
 }
 export async function preview(file, signal) {
   let result
@@ -243,7 +343,7 @@ export async function preview(file, signal) {
       const { file: image } = await render(page, 140, 1, 'jpg')
       result = { image, count }
     },
-    true,
+    { firstOnly: true },
   )
   return result
 }

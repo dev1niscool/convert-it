@@ -11,17 +11,15 @@ import { resize, canvas, encode } from './images.js'
 const name = PDFName.of
 const report = (progress) => postMessage({ progress })
 
-async function read(file) {
+async function read(file, index = 0) {
   try {
     const doc = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false })
     if (!doc.getPageCount()) throw Error()
     return doc
   } catch (e) {
-    throw Error(
-      /encrypt/i.test(e.message)
-        ? 'Unlock password-protected PDFs first.'
-        : 'Could not read this PDF. Check that it is a valid, unlocked document.',
-    )
+    if (/encrypt/i.test(e.message))
+      throw Object.assign(Error('This PDF requires a password.'), { lockedIndex: index })
+    throw Error('Could not read this PDF. Check that it is a valid document.')
   }
 }
 
@@ -56,7 +54,7 @@ function removeActions(doc) {
 async function merge(files) {
   const result = await PDFDocument.create()
   for (const [i, file] of files.entries()) {
-    const source = await read(file)
+    const source = await read(file, i)
     if (source.catalog.has(name('AcroForm'))) {
       try {
         source.getForm().flatten({ updateFieldAppearances: false })
@@ -136,7 +134,15 @@ async function downsample(doc, ref, obj, level) {
   const get = (k) => dict.lookup(name(k))
   const w = get('Width')?.asNumber(),
     h = get('Height')?.asNumber()
-  const space = String(get('ColorSpace'))
+  const colorSpace = get('ColorSpace')
+  const space = String(colorSpace)
+  // A three-component ICC profile can stay attached to the replacement RGB JPEG.
+  // Leave CMYK, indexed colors and unsupported profiles untouched.
+  const profiledRGB =
+    colorSpace instanceof PDFArray &&
+    colorSpace.lookup(0) === name('ICCBased') &&
+    colorSpace.lookup(1)?.dict?.lookup(name('N'))?.asNumber() === 3
+  const rgb = space === '/DeviceRGB' || profiledRGB
   const filters = get('Filter')
   const chain = filters instanceof PDFArray ? filters.asArray() : [filters]
   const filter = String(chain.at(-1))
@@ -145,7 +151,7 @@ async function downsample(doc, ref, obj, level) {
     !h ||
     w * h > 40e6 ||
     w * h < 4096 ||
-    !['/DeviceRGB', '/DeviceGray'].includes(space) ||
+    (!rgb && space !== '/DeviceGray') ||
     ['SMask', 'Mask', 'Decode', 'ImageMask', 'Alternates', 'SMaskInData'].some((k) =>
       dict.has(name(k)),
     ) ||
@@ -161,7 +167,7 @@ async function downsample(doc, ref, obj, level) {
       if (method < 10 || method > 15) return
       if (
         (params.lookup(name('Columns'))?.asNumber() ?? 1) !== w ||
-        (params.lookup(name('Colors'))?.asNumber() ?? 1) !== (space === '/DeviceRGB' ? 3 : 1) ||
+        (params.lookup(name('Colors'))?.asNumber() ?? 1) !== (rgb ? 3 : 1) ||
         (params.lookup(name('BitsPerComponent'))?.asNumber() ?? 8) !== 8
       )
         return
@@ -177,9 +183,9 @@ async function downsample(doc, ref, obj, level) {
   if (filter === '/DCTDecode')
     img = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), {
       imageOrientation: 'none',
+      colorSpaceConversion: 'none',
     })
-  else if (filter === '/FlateDecode')
-    img = await decodePixels(bytes, w, h, space === '/DeviceRGB', predict)
+  else if (filter === '/FlateDecode') img = await decodePixels(bytes, w, h, rgb, predict)
   else return
   if (img.width !== w || img.height !== h) {
     img.close()
@@ -198,7 +204,7 @@ async function downsample(doc, ref, obj, level) {
       Width: surface.width,
       Height: surface.height,
       Filter: 'DCTDecode',
-      ColorSpace: 'DeviceRGB',
+      ColorSpace: profiledRGB ? dict.get(name('ColorSpace')) : 'DeviceRGB',
       BitsPerComponent: 8,
     }),
   )
@@ -285,6 +291,6 @@ self.onmessage = async ({ data: { task, files, level, text } }) => {
     if (task === 'text') result = await textPdf(text)
     postMessage({ result }, [result.buffer])
   } catch (error) {
-    postMessage({ error: error.message })
+    postMessage({ error: error.message, lockedIndex: error.lockedIndex })
   }
 }

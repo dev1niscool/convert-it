@@ -830,3 +830,59 @@ fieldset small {
     height: 32px;
   }
 }
+.keep-text,
+.protected-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.keep-text {
+  margin: 20px 0 0;
+  font-weight: 650;
+  width: fit-content;
+  cursor: pointer;
+}
+.keep-text input {
+  accent-color: var(--accent);
+  margin: 0;
+  width: 18px;
+  height: 18px;
+}
+.keep-text + .hint {
+  margin: 6px 0 12px 28px;
+}
+#passwordDialog {
+  width: min(446px, 94vw);
+}
+#passwordDialog .dialog-head {
+  margin-bottom: 16px;
+}
+.protected-name {
+  border-radius: 10px;
+  background: var(--soft);
+  padding: 12px 14px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.protected-name i {
+  color: var(--accent);
+}
+#passwordDialog input {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #ccc;
+  width: 100%;
+  margin: 6px 0;
+}
+#passwordDialog label {
+  font-size: 14px;
+  font-weight: 650;
+}
+#passwordDialog .primary {
+  height: 46px;
+  font-size: 16px;
+  padding: 0 21px;
+}
+#passwordDialog .controls {
+  margin-top: 14px;
+}

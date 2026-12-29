@@ -23,6 +23,7 @@ const pick = $('#files'),
 const queues = { convert: [], compress: [], merge: [] }
 let mode = 'convert',
   level = 'standard',
+  keepText = true,
   active = null,
   merged = null,
   dragIndex = null
@@ -84,8 +85,12 @@ async function inspect(item) {
         row.querySelector('.meta').textContent = meta(item)
       }
     }
-  } catch {
-    /* Let the merger report invalid files. */
+  } catch (error) {
+    if (error.lockedIndex === 0 && !item.controller.signal.aborted) {
+      item.locked = true
+      const row = workspace.querySelectorAll('.row')[queue().indexOf(item)]
+      if (mode === 'merge' && row) row.querySelector('.file-icon').innerHTML = thumbnail(item)
+    }
   }
 }
 let previewChain = Promise.resolve()
@@ -125,6 +130,12 @@ function add(files) {
   render()
 }
 function thumbnail(item) {
+  if (item.locked)
+    return (
+      '<span title="Password required when merging" role="img" aria-label="Password protected">' +
+      icon('lock') +
+      '</span>'
+    )
   return item.preview ? `<img src="${item.preview}" alt="">` : icon('file')
 }
 function meta(item) {
@@ -179,6 +190,7 @@ function render() {
     workspace.replaceChildren()
     return
   }
+  const mergeResult = mode === 'merge' ? merged : null
   const done = items.filter((x) => x.result).length
   const common =
     mode === 'convert' && count > 1
@@ -195,7 +207,9 @@ function render() {
       : mode === 'convert'
         ? hints()
         : level === 'extreme'
-          ? 'Extreme may flatten pages into images. Text selection, links and forms may be lost.'
+          ? keepText
+            ? 'Existing text stays selectable and copyable. Image-only scans still need OCR.'
+            : 'Pages may become images if that saves space. Text selection, links and forms may be lost.'
           : 'Shrinks embedded images while keeping text selectable.'
   workspace.innerHTML = `<div class="queue-head"><h2>${count} file${count === 1 ? '' : 's'}</h2>
     ${active ? '' : all + button('add', 'plus', 'Add files', 'add', true)}</div>
@@ -214,8 +228,9 @@ function render() {
           '</fieldset>'
         : ''
     }
+    ${mode === 'compress' && level === 'extreme' ? `<label class="keep-text"><input type="checkbox" id="keepText" ${keepText ? 'checked' : ''} ${active ? 'disabled' : ''}>Keep text selectable</label>` : ''}
     ${hint ? `<p class="hint">${hint}</p>` : ''}
-    ${merged ? `<p class="success">Merged ${count} files · ${size(merged.blob.size)}</p>` : ''}
+    ${mergeResult ? `<p class="success">Merged ${count} files · ${size(mergeResult.blob.size)}${mergeResult.protected ? ' · Password protected' : ''}</p>` : ''}
     <div class="controls">
     ${
       active
@@ -223,12 +238,12 @@ function render() {
         : button(
             'clear',
             '',
-            done === count || merged ? 'Start over' : 'Clear all',
+            done === count || mergeResult ? 'Start over' : 'Clear all',
             'secondary',
             true,
           ) +
-          (merged
-            ? link(merged, 'Download PDF', 'primary')
+          (mergeResult
+            ? link(mergeResult, 'Download PDF', 'primary')
             : done === count
               ? count > 1
                 ? button('zip', 'download', 'Download all (ZIP)', 'primary', true)
@@ -262,6 +277,67 @@ function friendly(error) {
     return 'Could not read this image. Check its format and browser support.'
   return msg.slice(0, 170) || 'Could not process this file.'
 }
+function askPassword(name, retry = false, creating = false) {
+  const modal = $('#passwordDialog')
+  const first = $('#pdfPassword'),
+    second = $('#confirmPassword'),
+    error = $('#passwordError')
+  $('#passwordTitle').textContent = creating ? 'Protect merged PDF' : 'Open protected PDF'
+  $('#protectedName').textContent = name
+  $('#passwordLabel').textContent = creating ? 'New password' : 'PDF password'
+  $('#repeatPassword').hidden = !creating
+  first.autocomplete = creating ? 'new-password' : 'off'
+  $('#passwordHint').textContent = creating
+    ? 'Set a password for the merged file. You’ll need it to open the download.'
+    : {
+        compress: 'The compressed PDF keeps its original password.',
+        merge: 'After merging, you’ll choose a new password for the combined PDF.',
+        convert: 'The converted download won’t be password protected.',
+      }[mode] + ' Your password stays in this tab.'
+  error.textContent = retry ? 'Incorrect password. Please try again.' : ''
+  $('#submitPassword').textContent = creating ? 'Protect PDF' : 'Open PDF'
+  return new Promise((resolve, reject) => {
+    function finish(value) {
+      first.value = second.value = ''
+      first.onkeydown = second.onkeydown = modal.oncancel = null
+      $('#dismissPassword').onclick =
+        $('#cancelPassword').onclick =
+        $('#passwordForm').onsubmit =
+          null
+      modal.close()
+      if (value === undefined) reject(Error('Password entry cancelled.'))
+      else resolve(value)
+    }
+    function submit() {
+      if (!first.value || first.value.includes('\0')) {
+        error.textContent = 'Enter a password to continue.'
+        first.focus()
+      } else if (creating && new TextEncoder().encode(first.value).length > 127) {
+        error.textContent = 'Choose a shorter password (up to 127 UTF-8 bytes).'
+      } else if (creating && second.value !== first.value) {
+        error.textContent = 'The passwords don’t match.'
+        second.focus()
+      } else finish(first.value)
+    }
+    modal.oncancel = (e) => {
+      e.preventDefault()
+      finish()
+    }
+    $('#dismissPassword').onclick = $('#cancelPassword').onclick = () => finish()
+    $('#passwordForm').onsubmit = (e) => {
+      e.preventDefault()
+      submit()
+    }
+    first.onkeydown = second.onkeydown = (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return
+      e.preventDefault()
+      if (e.target === first && creating) second.focus()
+      else submit()
+    }
+    modal.showModal()
+    first.focus()
+  })
+}
 async function run(zip) {
   const items = queue()
   const controller = new AbortController(),
@@ -290,12 +366,13 @@ async function run(zip) {
     } else if (mode === 'merge') {
       const progress = (p) => step('Merging PDFs…', p)
       progress(0)
-      const blob = await merge(
+      const result = await merge(
         items.map((x) => x.file),
         signal,
         progress,
+        askPassword,
       )
-      if (!signal.aborted) merged = prepared({ name: 'merged.pdf', blob })
+      if (!signal.aborted) merged = prepared({ name: 'merged.pdf', ...result })
     } else {
       for (const [i, item] of items.entries()) {
         if (item.result) continue
@@ -312,7 +389,10 @@ async function run(zip) {
         progress(0)
         try {
           item.error = ''
-          const data = await processFile(item, mode, level, signal, progress)
+          const data = await processFile(item, mode, level, signal, progress, {
+            keepText,
+            ask: askPassword,
+          })
           if (!signal.aborted) item.result = prepared(data)
         } catch (e) {
           if (!signal.aborted) item.error = friendly(e)
@@ -352,12 +432,20 @@ workspace.addEventListener('click', (e) => {
   }
   if (action === 'remove') dispose(queue().splice(i, 1)[0])
   if (action === 'clear') queue().splice(0).forEach(dispose)
+  if (mode === 'compress' && !queue().length) keepText = true
   resetMerge()
   render()
 })
 workspace.addEventListener('change', (e) => {
   if (active) return
   const value = e.target.value
+  if (e.target.id === 'keepText') {
+    keepText = e.target.checked
+    queue().forEach(clearResult)
+    render()
+    $('#keepText').focus()
+    return
+  }
   if (e.target.name === 'level') {
     level = value
     queue().forEach(clearResult)
@@ -443,14 +531,14 @@ function showDialog(kind) {
     list()
     content.insertAdjacentHTML(
       'beforeend',
-      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MB total for merging, 16 MB per text, data or Word file and 250 MB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Password-protected PDFs must be unlocked first.</p>',
+      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MB total for merging, 16 MB per text, data or Word file and 250 MB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',
     )
   } else if (kind === 'privacy') {
     content.innerHTML =
-      '<p>Convert It processes files in your browser. The app does not send your files or filenames to a server, store them in browser storage, or use analytics.</p><h3>What loads online?</h3><p>GitHub Pages serves the site, fonts and conversion engines. It receives ordinary web requests including your IP address. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">GitHub privacy policy</a></p><h3>After conversion</h3><p>Clear a tool to remove its queue or reload the page to clear all tools. Files you download remain on your device. Conversion is not a malware scan. Only open files from sources you trust.</p><p><a href="./credits.txt" target="_blank" rel="noopener noreferrer">Third-party licenses and source</a></p>'
+      '<p>Convert It processes files in your browser. The app does not send your files, filenames or PDF passwords to a server, store them in browser storage, or use analytics.</p><h3>What loads online?</h3><p>GitHub Pages serves the site, fonts and conversion engines. It receives ordinary web requests including your IP address. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">GitHub privacy policy</a></p><h3>After conversion</h3><p>Clear a tool to remove its queue or reload the page to clear all tools. Files you download remain on your device. Conversion is not a malware scan. Only open files from sources you trust.</p><p><a href="./credits.txt" target="_blank" rel="noopener noreferrer">Third-party licenses and source</a></p>'
   } else {
     content.innerHTML =
-      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. Select an output for each file, then convert. Download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme may turn pages into images for greater savings. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
+      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. Select an output for each file, then convert. Download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme keeps text selectable by default. Uncheck Keep text selectable to allow image-only pages when they save more space. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
   }
   dialog.showModal()
 }

@@ -14,15 +14,29 @@ Convert local files, compress PDFs and combine documents in the browser. The sta
 | --- | ---: | ---: | --- |
 | Minimal | 2,500 px | 88% | Prioritize detail |
 | Standard | 1,580 px | 67% | Balance quality and size |
-| Extreme | 900 px | 36% | Also try a flattened copy at up to 1,050 px per page and 34% JPEG quality. Use the smaller result. |
+| Extreme | 900 px | 36% | Recompress PDF streams and keep the original text layer. Optional flattening can save more space. |
 
 The workflow draws on [p2r3/convert](https://github.com/p2r3/convert), [iLovePDF compression](https://www.ilovepdf.com/compress_pdf) and [iLovePDF merging](https://www.ilovepdf.com/merge_pdf). This is an independent implementation. Its settings and results are specific to this app.
+
+### Keeping text selectable
+
+Extreme starts with **Keep text selectable** checked. It shrinks images and optimizes PDF streams while retaining native text and its character mappings. To favor a smaller file, uncheck the box. This also tries a page-image copy at up to 1,050 px and 34% JPEG quality. If that version wins, the result is marked **Flattened**. A scan without a text layer still requires OCR.
+
+### Protected PDFs
+
+Use a PDF you are authorized to open and enter its password when prompted. Passwords are used locally for the current operation. The app never saves them to browser storage or sends them to a server.
+
+- **Compress PDF** restores the original password and permissions using [qpdf's copy-encryption option](https://qpdf.readthedocs.io/en/stable/cli.html#option-copy-encryption). The size comparison includes protection. The original is kept if the protected result is larger.
+- **Merge PDF** prompts for each protected input in turn and requires a password for the combined file. The new PDF uses AES-256 and its own security settings. Original per-file permissions do not carry over to the merged file.
+- **Convert** opens protected PDFs with [PDF.js](https://github.com/mozilla/pdf.js). The exported image, text, DOCX and ZIP files are unprotected.
+
+This supports standard PDF passwords. Certificate-based encryption and rights management are outside the app's scope. Keep a copy of the original.
 
 ### Limits
 
 - Use a current browser with modules, canvas, WebAssembly and workers. Media conversion loads a large FFmpeg engine on demand. A browser can run out of memory below the nominal limits. Try smaller files or batches if this happens.
 - Maximum 100 files per batch, 250 MB each, 16 MB each for text, Word and structured data, 350 MB total for merging and 400 MB for ZIP assembly.
-- PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Extreme may rasterize text, forms and links. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior. Unlock encrypted PDFs first.
+- PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Optional flattening may rasterize text, forms and links. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior.
 - DOCX and Markdown use plain text. PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Animated image inputs use the first frame. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
 
 ## Development
@@ -41,8 +55,12 @@ In a second terminal, run the tests with Chrome or Chromium installed. Adjust CH
 SITE_URL=http://127.0.0.1:8080/ CHROME_PATH=/usr/bin/chromium npm test
 ```
 
+### Rebuilding qpdf
+
+The app ships a worker-only WebAssembly build of [qpdf 12.4.4](https://github.com/qpdf/qpdf/releases/tag/v12.4.4). No compiler is needed for normal development or deployment. To regenerate the files in `src/vendor/qpdf`, activate Emscripten 3.1.74 on Linux and run `scripts/build-qpdf.sh`. The script verifies pinned source archives before building qpdf, zlib and libjpeg-turbo. Recheck the licenses, scan the new files and rerun the browser tests after any update.
+
 ## Security and privacy
 
 Files stay in the browser. GitHub Pages receives requests for static assets. No analytics or remote conversion service is involved. Filenames are escaped in the UI. Media conversion uses fixed virtual paths, a file protocol allowlist and disposable workers. PDF conversion does not enable scripting in PDF.js. Never assume conversion makes an untrusted file safe. The app is not an antivirus scanner or PDF sanitizer.
 
-Dependencies are version-locked. The build copies selected browser assets and licenses from installed packages. See [third-party licenses and source](src/credits.txt). When updating dependencies, check the lockfile and release sources, run npm audit and npm audit signatures, and scan both dependencies and built files with current malware definitions.
+Dependencies are version-locked. The build copies selected browser assets and licenses from installed packages alongside the vendored qpdf worker engine. See [third-party licenses and source](src/credits.txt). When updating dependencies, check the lockfile and release sources, run npm audit and npm audit signatures, and scan both dependencies and built files with current malware definitions.

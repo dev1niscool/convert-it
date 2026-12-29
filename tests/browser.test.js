@@ -135,6 +135,72 @@ test(
     await click('[data-action=clear]')
     await attach([photo])
     assert.match(await page.innerText('#notice'), /PDFs only/)
+    // Make a protected fixture in memory and pass it through the public UI.
+    const encrypted = await page.evaluate(async (base64) => {
+      const w = new Worker('./qpdf-worker.js')
+      const file = new Blob([Uint8Array.fromBase64(base64)])
+      const result = await new Promise((resolve, reject) => {
+        w.onmessage = ({ data }) => (data.error ? reject(Error(data.error)) : resolve(data.result))
+        w.onerror = reject
+        w.postMessage({ task: 'protect', file, password: 'test PDF 🍊' })
+      })
+      w.terminate()
+      return result.toBase64()
+    }, big.buffer.toString('base64'))
+    const locked = { ...big, name: 'protected.pdf', buffer: Buffer.from(encrypted, 'base64') }
+    const enter = async (value) => {
+      await page.fill('#pdfPassword', value)
+      await click('#submitPassword')
+    }
+    await click('[data-tool=compress]')
+    await click('[data-action=clear]')
+    await attach([locked])
+    await page.check('input[value=extreme]')
+    assert.equal(await page.isChecked('#keepText'), true)
+    await click('[data-action=run]')
+    await enter('incorrect')
+    await page.waitForSelector('#passwordError:not(:empty)')
+    assert.equal(await page.inputValue('#pdfPassword'), '')
+    await enter('test PDF 🍊')
+    const compressed = await save('a.download')
+    assert.ok(compressed.length < locked.buffer.length)
+    await click('#keepText')
+    assert.equal(await page.locator('.download').count(), 0)
+    await click('[data-action=run]')
+    await click('#cancelPassword')
+    await page.waitForSelector('.error')
+    assert.equal(await page.locator('.download').count(), 0)
+    await click('[data-tool=merge]')
+    await attach([locked, small])
+    await click('[data-action=run]')
+    await enter('test PDF 🍊')
+    await page.fill('#confirmPassword', 'different password')
+    await enter('merged password')
+    assert.match(await page.innerText('#passwordError'), /match/)
+    await page.fill('#confirmPassword', 'merged password')
+    await click('#submitPassword')
+    const protectedMerge = await save('.controls a')
+    // Reopen both results through the independent PDF.js text reader.
+    await click('[data-tool=convert]')
+    await click('[data-action=clear]')
+    for (const [buffer, password, pages] of [
+      [compressed, 'test PDF 🍊', 1],
+      [protectedMerge, 'merged password', 2],
+    ]) {
+      await attach([{ ...locked, buffer }])
+      await page.selectOption('.row select', 'txt')
+      await click('[data-action=run]')
+      // Requiring the prompt, rejecting an incorrect password, and successfully
+      // opening with the expected one verifies protection independently of qpdf.
+      await enter('wrong password')
+      await page.waitForSelector('#passwordError:not(:empty)')
+      assert.equal(await page.locator('.download').count(), 0)
+      await enter(password)
+      const extracted = (await save('.download')).toString()
+      assert.equal(extracted.trim(), Array(pages).fill('Selectable text').join('\n\n'))
+      assert.equal(await page.inputValue('#pdfPassword'), '')
+      await click('[data-action=clear]')
+    }
     assert.deepEqual(errors, [])
   },
 )

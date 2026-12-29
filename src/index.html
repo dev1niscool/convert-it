@@ -101,5 +101,34 @@
       </div>
       <div id="content"></div>
     </dialog>
+    <dialog id="passwordDialog" aria-labelledby="passwordTitle" aria-describedby="passwordHint">
+      <div class="dialog-head">
+        <h2 id="passwordTitle">Open protected PDF</h2>
+        <button class="small" id="dismissPassword" aria-label="Close password prompt">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="protected-name"><i data-icon="lock"></i><strong id="protectedName"></strong></div>
+      <p id="passwordHint" class="hint"></p>
+      <form id="passwordForm" method="dialog" autocomplete="off">
+        <label for="pdfPassword" id="passwordLabel">PDF password</label>
+        <input
+          id="pdfPassword"
+          type="password"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+        <div id="repeatPassword" hidden>
+          <label for="confirmPassword">Confirm new password</label>
+          <input id="confirmPassword" type="password" autocomplete="new-password" />
+        </div>
+        <p class="error" id="passwordError" role="alert"></p>
+        <div class="controls">
+          <button type="button" class="secondary" id="cancelPassword">Cancel</button>
+          <button class="primary" type="submit" id="submitPassword">Open PDF</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>
