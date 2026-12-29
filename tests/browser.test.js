@@ -57,6 +57,44 @@ test(
     const zip = unzipSync(await save('[data-action=zip]'))
     assert.deepEqual(Object.keys(zip), ['photo.png', 'photo (2).png'])
     assert.equal(zip['photo.png'][0], 137)
+    await click('[data-action=clear]')
+    // A short silent PCM clip exercises FFmpeg without loading any outside media.
+    const wav = Buffer.alloc(8044)
+    wav.write('RIFF')
+    wav.writeUInt32LE(wav.length - 8, 4)
+    wav.write('WAVEfmt ', 8)
+    wav.writeUInt32LE(16, 16)
+    wav.writeUInt16LE(1, 20)
+    wav.writeUInt16LE(1, 22)
+    wav.writeUInt32LE(8000, 24)
+    wav.writeUInt32LE(16000, 28)
+    wav.writeUInt16LE(2, 32)
+    wav.writeUInt16LE(16, 34)
+    wav.write('data', 36)
+    wav.writeUInt32LE(wav.length - 44, 40)
+    await attach([{ name: 'silence.wav', mimeType: 'audio/wav', buffer: wav }])
+    await page.locator('.row select').selectOption('flac')
+    await click('[data-action=run]')
+    const flac = await save('.download')
+    assert.equal(flac.toString('ascii', 0, 4), 'fLaC')
+    await click('[data-action=clear]')
+    await attach([
+      { name: 'message.txt', mimeType: 'text/plain', buffer: Buffer.from('Sample text') },
+    ])
+    await page.locator('.row select').selectOption('docx')
+    await click('[data-action=run]')
+    const docx = await save('.download')
+    await click('[data-action=clear]')
+    await attach([
+      {
+        name: 'roundtrip.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        buffer: docx,
+      },
+    ])
+    await page.locator('.row select').selectOption('txt')
+    await click('[data-action=run]')
+    assert.equal((await save('.download')).toString(), 'Sample text')
     const pdf = async (width, picture) => {
       const doc = await PDFDocument.create()
       const sheet = doc.addPage([width, 800])
