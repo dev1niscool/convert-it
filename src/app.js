@@ -1,0 +1,467 @@
+import { decorate, icon } from './icons.js'
+import { groups, formats, size, extension } from './formats.js'
+import { processFile, merge, bundle, preview } from './convert.js'
+
+const $ = (s) => document.querySelector(s)
+const tools = {
+  convert: ['File Converter', 'Convert files between formats, right in your browser.', 'Convert'],
+  compress: [
+    'Compress PDF',
+    'Make your PDFs smaller with three levels of compression.',
+    'Compress PDF',
+  ],
+  merge: ['Merge PDF', 'Combine multiple PDFs into one document, in any order.', 'Merge PDF'],
+}
+const settings = [
+  ['minimal', 'Minimal', 'Highest quality'],
+  ['standard', 'Standard', 'Balanced quality'],
+  ['extreme', 'Extreme', 'Smallest size'],
+]
+const pick = $('#files'),
+  workspace = $('#workspace'),
+  notice = $('#notice')
+const queues = { convert: [], compress: [], merge: [] }
+let mode = 'convert',
+  level = 'standard',
+  active = null,
+  merged = null,
+  dragIndex = null
+const queue = () => queues[mode]
+const escape = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+const button = (action, symbol, label, cls = 'small', show = false, disabled = false) =>
+  `<button data-action="${action}" class="${cls}" aria-label="${label}" title="${label}" ${disabled ? 'disabled' : ''}>${symbol ? icon(symbol) : ''}${show ? label : ''}</button>`
+function switchTo(next) {
+  if (active) return
+  mode = next
+  for (const b of document.querySelectorAll('[data-tool]'))
+    b.setAttribute('aria-pressed', b.dataset.tool === mode)
+  $('#title').textContent = tools[mode][0]
+  document.title = 'Convert It — ' + tools[mode][0]
+  $('#description').textContent = tools[mode][1]
+  $('#prompt').textContent = mode === 'convert' ? 'Drop your files here' : 'Drop your PDFs here'
+  $('#choose span').textContent = mode === 'convert' ? 'Choose files' : 'Choose PDFs'
+  pick.accept =
+    mode === 'convert'
+      ? groups
+          .flatMap((g) => g.inputs)
+          .map((ext) => '.' + ext)
+          .join(',')
+      : '.pdf,application/pdf'
+  notice.textContent = ''
+  render()
+}
+function clearResult(item) {
+  if (item.result) URL.revokeObjectURL(item.result.url)
+  item.result = null
+  item.error = ''
+}
+function resetMerge() {
+  if (mode === 'merge' && merged) {
+    URL.revokeObjectURL(merged.url)
+    merged = null
+  }
+}
+function dispose(item) {
+  clearResult(item)
+  item.controller?.abort()
+  if (item.preview) URL.revokeObjectURL(item.preview)
+}
+async function inspect(item) {
+  try {
+    const { image, count } = await preview(item.file, item.controller.signal)
+    if (item.controller.signal.aborted) return
+    item.preview = URL.createObjectURL(image)
+    item.count = count
+    if (mode === 'merge' && !active) {
+      const row = workspace.querySelectorAll('.row')[queue().indexOf(item)]
+      if (row) {
+        row.querySelector('.file-icon').innerHTML = thumbnail(item)
+        row.querySelector('.meta').textContent = meta(item)
+      }
+    }
+  } catch {
+    /* Let the merger report invalid files. */
+  }
+}
+let previewChain = Promise.resolve()
+function add(files) {
+  if (active) return
+  const errors = []
+  let added = 0
+  for (const file of files) {
+    try {
+      if (mode !== 'convert' && extension(file.name) !== 'pdf') throw Error('Choose PDFs only.')
+      const info = formats(file.name)
+      if (queue().length >= 100) throw Error('Process up to 100 files at a time.')
+      if (!file.size) throw Error('The file is empty.')
+      if (
+        mode === 'merge' &&
+        queue().reduce((n, item) => n + item.file.size, file.size) > 350 * 1024 ** 2
+      )
+        throw Error('Merge up to 350 MB at a time.')
+      const limit = ['Data', 'Documents'].includes(info.category) ? 16 : 250
+      if (file.size > limit * 1024 ** 2) throw Error('The file exceeds the ' + limit + ' MB limit.')
+      const item = { file, ...info, to: info.outputs[0] }
+      queue().push(item)
+      added++
+      if (mode === 'merge') {
+        item.controller = new AbortController()
+        previewChain = previewChain.then(() => {
+          if (!item.controller.signal.aborted) return inspect(item)
+        })
+      }
+    } catch (e) {
+      errors.push(file.name + ' — ' + e.message)
+    }
+  }
+  if (added) resetMerge()
+  notice.textContent = errors.slice(0, 3).join(' · ')
+  pick.value = ''
+  render()
+}
+function thumbnail(item) {
+  return item.preview ? `<img src="${item.preview}" alt="">` : icon('file')
+}
+function meta(item) {
+  return (
+    item.ext.toUpperCase() +
+    ' · ' +
+    size(item.file.size) +
+    (item.count ? ' · ' + item.count + ' page' + (item.count === 1 ? '' : 's') : '')
+  )
+}
+function selector(options, value, label) {
+  return `<select aria-label="${escape(label)}">${options.map((x) => `<option value="${x}" ${x === value ? 'selected' : ''}>${x.toUpperCase() || 'Mixed'}</option>`).join('')}</select>`
+}
+function link(result, label = 'Download', cls = 'download') {
+  return `<a class="${cls}" href="${result.url}" download="${escape(result.name)}">${icon('download')}${label}</a>`
+}
+function row(item, i) {
+  const sorting = mode === 'merge'
+  const { result, error } = item
+  return `<div class="row" data-index="${i}" draggable="${sorting && !active}">
+    ${sorting ? `<span class="grip">${icon('grip')}</span><b>${i + 1}</b>` : ''}
+    <div class="file-icon">${thumbnail(item)}</div>
+    <div class="details"><strong title="${escape(item.file.name)}">${escape(item.file.name)}</strong><div class="meta">${meta(item)}</div>
+    ${error ? `<span class="error">${escape(error)}</span>` : ''}
+    ${result ? `<div class="success">${escape(result.name)} · ${size(result.blob.size)} ${escape(result.note || '')}</div>` : ''}</div>
+    ${mode === 'convert' && !active ? `<div class="output">${icon('arrow')}${selector(item.outputs, item.to, 'Output for ' + item.file.name)}</div>` : ''}
+    ${sorting && !active ? button('up', 'up', 'Move up', 'small', false, i === 0) + button('down', 'down', 'Move down', 'small', false, i === queue().length - 1) : ''}
+    ${result ? link(result) : ''}
+    ${active ? '' : button('remove', 'x', 'Remove file')}
+  </div>`
+}
+function hints() {
+  const tips = new Set()
+  for (const { category, ext, to } of queue()) {
+    if (ext === 'docx' || to === 'docx' || ext === 'md')
+      tips.add('Document conversions use plain text. Layout and embedded images are omitted.')
+    if (ext === 'pdf' && ['jpg', 'png', 'webp'].includes(to))
+      tips.add('Multiple pages download as a ZIP of images.')
+    if (ext === 'gif' || ext === 'ico') tips.add('Only the first image is converted.')
+    if (category === 'Video' || category === 'Audio')
+      tips.add('The media engine downloads on first use. Large files can take several minutes.')
+  }
+  return [...tips].join(' ')
+}
+function render() {
+  const items = queue(),
+    count = items.length
+  $('#drop').hidden = !!count
+  workspace.hidden = !count
+  for (const b of document.querySelectorAll('[data-tool]')) b.disabled = !!active
+  if (!count) {
+    workspace.replaceChildren()
+    return
+  }
+  const done = items.filter((x) => x.result).length
+  const common =
+    mode === 'convert' && count > 1
+      ? items[0].outputs.filter((o) => items.every((x) => x.outputs.includes(o)))
+      : []
+  const all = common.length
+    ? `<label class="all">Convert all to ${selector(['', ...common], items.every((x) => x.to === items[0].to) ? items[0].to : '', 'Output for all files')}</label>`
+    : ''
+  let hint =
+    mode === 'merge'
+      ? count < 2
+        ? 'Add at least two PDFs to merge.'
+        : 'Drag files or use the arrows to change the page order.'
+      : mode === 'convert'
+        ? hints()
+        : level === 'extreme'
+          ? 'Extreme may flatten pages into images. Text selection, links and forms may be lost.'
+          : 'Shrinks embedded images while keeping text selectable.'
+  workspace.innerHTML = `<div class="queue-head"><h2>${count} file${count === 1 ? '' : 's'}</h2>
+    ${active ? '' : all + button('add', 'plus', 'Add files', 'add', true)}</div>
+    <div class="rows">${items.map(row).join('')}</div>
+    ${
+      mode === 'compress'
+        ? '<fieldset ' +
+          (active ? 'disabled' : '') +
+          '><legend>Compression level</legend>' +
+          settings
+            .map(
+              ([key, title, detail]) =>
+                `<label><input type="radio" name="level" value="${key}" ${key === level ? 'checked' : ''}><span>${title}<small>${detail}</small></span></label>`,
+            )
+            .join('') +
+          '</fieldset>'
+        : ''
+    }
+    ${hint ? `<p class="hint">${hint}</p>` : ''}
+    ${merged ? `<p class="success">Merged ${count} files · ${size(merged.blob.size)}</p>` : ''}
+    <div class="controls">
+    ${
+      active
+        ? `<div class="progress"><span id="step">Preparing files…</span><progress max="1" value="0"></progress></div>${button('cancel', '', 'Cancel', 'secondary', true)}`
+        : button(
+            'clear',
+            '',
+            done === count || merged ? 'Start over' : 'Clear all',
+            'secondary',
+            true,
+          ) +
+          (merged
+            ? link(merged, 'Download PDF', 'primary')
+            : done === count
+              ? count > 1
+                ? button('zip', 'download', 'Download all (ZIP)', 'primary', true)
+                : ''
+              : button(
+                  'run',
+                  'arrow',
+                  tools[mode][2],
+                  'primary run',
+                  true,
+                  mode === 'merge' && count < 2,
+                ))
+    }
+    </div>`
+}
+function move(from, to) {
+  if (from === to || to < 0 || to >= queue().length) return
+  const [item] = queue().splice(from, 1)
+  queue().splice(to, 0, item)
+  resetMerge()
+  render()
+  $('#status').textContent = item.file.name + ' moved to position ' + (to + 1)
+}
+function prepared(data) {
+  return { ...data, url: URL.createObjectURL(data.blob) }
+}
+function friendly(error) {
+  const msg = error.message || ''
+  if (error.name === 'SyntaxError') return 'Invalid file contents. Check the format and try again.'
+  if (/decode|bitmap/i.test(msg))
+    return 'Could not read this image. Check its format and browser support.'
+  return msg.slice(0, 170) || 'Could not process this file.'
+}
+async function run(zip) {
+  const items = queue()
+  const controller = new AbortController(),
+    signal = controller.signal
+  active = controller
+  notice.textContent = ''
+  render()
+  const step = (text, p) => {
+    $('#step').textContent = text
+    $('progress').value = p
+  }
+  try {
+    if (zip) {
+      step('Building ZIP…', 0.5)
+      const result = prepared({
+        name: 'converted.zip',
+        blob: await bundle(items.map((x) => x.result)),
+      })
+      if (!signal.aborted) {
+        const a = document.createElement('a')
+        a.href = result.url
+        a.download = result.name
+        a.click()
+      }
+      setTimeout(() => URL.revokeObjectURL(result.url), 30000)
+    } else if (mode === 'merge') {
+      const progress = (p) => step('Merging PDFs…', p)
+      progress(0)
+      const blob = await merge(
+        items.map((x) => x.file),
+        signal,
+        progress,
+      )
+      if (!signal.aborted) merged = prepared({ name: 'merged.pdf', blob })
+    } else {
+      for (const [i, item] of items.entries()) {
+        if (item.result) continue
+        const progress = (p) =>
+          step(
+            (mode === 'convert' ? 'Converting' : 'Compressing') +
+              ' ' +
+              (i + 1) +
+              ' of ' +
+              items.length +
+              '…',
+            (i + p) / items.length,
+          )
+        progress(0)
+        try {
+          item.error = ''
+          const data = await processFile(item, mode, level, signal, progress)
+          if (!signal.aborted) item.result = prepared(data)
+        } catch (e) {
+          if (!signal.aborted) item.error = friendly(e)
+        }
+        if (signal.aborted) break
+      }
+    }
+  } catch (e) {
+    if (!signal.aborted) notice.textContent = friendly(e)
+  } finally {
+    active = null
+    render()
+    $('#status').textContent = signal.aborted
+      ? 'Processing cancelled.'
+      : items.some((x) => x.error)
+        ? 'Some files could not be processed.'
+        : 'Processing finished.'
+  }
+}
+workspace.addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (!b) return
+  const action = b.dataset.action,
+    i = Number(b.closest('.row')?.dataset.index)
+  if (action === 'cancel') return active?.abort()
+  if (active) return
+  if (action === 'add') return pick.click()
+  if (action === 'run' || action === 'zip') return run(action === 'zip')
+  notice.textContent = ''
+  if (action === 'up' || action === 'down') {
+    const target = i + (action === 'up' ? -1 : 1)
+    move(i, target)
+    workspace
+      .querySelector(`[data-index="${target}"] button[data-action="${action}"]:enabled`)
+      ?.focus()
+    return
+  }
+  if (action === 'remove') dispose(queue().splice(i, 1)[0])
+  if (action === 'clear') queue().splice(0).forEach(dispose)
+  resetMerge()
+  render()
+})
+workspace.addEventListener('change', (e) => {
+  if (active) return
+  const value = e.target.value
+  if (e.target.name === 'level') {
+    level = value
+    queue().forEach(clearResult)
+  } else if (value) {
+    const line = e.target.closest('.row')
+    for (const item of line ? [queue()[line.dataset.index]] : queue()) {
+      if (value !== item.to) {
+        clearResult(item)
+        item.to = value
+      }
+    }
+  }
+  render()
+  if (e.target.name === 'level') workspace.querySelector('input:checked')?.focus()
+  else {
+    const index = e.target.closest('.row')?.dataset.index
+    workspace
+      .querySelector(index === undefined ? '.all select' : '[data-index="' + index + '"] select')
+      ?.focus()
+  }
+})
+workspace.ondragstart = (e) => {
+  if (mode !== 'merge' || active) return e.preventDefault()
+  dragIndex = Number(e.target.closest('.row').dataset.index)
+  e.dataTransfer.setData('text/plain', String(dragIndex))
+}
+function endDrag() {
+  $('#panel').classList.remove('dragging')
+  workspace.querySelector('.target')?.classList.remove('target')
+  dragIndex = null
+}
+document.ondragend = endDrag
+document.ondragover = (e) => {
+  e.preventDefault()
+  if (active) return
+  if (dragIndex != null) {
+    workspace.querySelector('.target')?.classList.remove('target')
+    e.target.closest('.row')?.classList.add('target')
+  } else if (e.dataTransfer.types.includes('Files')) $('#panel').classList.add('dragging')
+}
+document.ondragleave = (e) => {
+  if (!e.relatedTarget) $('#panel').classList.remove('dragging')
+}
+document.ondrop = (e) => {
+  e.preventDefault()
+  const row = e.target.closest('.row')
+  if (dragIndex != null && row) move(dragIndex, Number(row.dataset.index))
+  else if (e.dataTransfer.files.length) add(e.dataTransfer.files)
+  endDrag()
+}
+$('#drop').onclick = () => pick.click()
+pick.onchange = () => add(pick.files)
+decorate()
+for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => switchTo(b.dataset.tool)
+switchTo(mode)
+
+const dialog = $('dialog'),
+  content = $('#content')
+function showDialog(kind) {
+  $('#dialogTitle').textContent = {
+    privacy: 'Privacy',
+    help: 'How it works',
+    formats: 'Supported formats',
+  }[kind]
+  if (kind === 'formats') {
+    content.innerHTML =
+      '<input type="search" placeholder="Search formats, e.g. PNG" aria-label="Search formats"><div id="list"></div>'
+    const input = content.querySelector('input')
+    function list() {
+      const query = input.value.trim().toLowerCase().replace(/^\./, '')
+      $('#list').innerHTML =
+        groups
+          .filter((g) =>
+            [g.category.toLowerCase(), ...g.inputs, ...g.outputs].some((v) => v.includes(query)),
+          )
+          .map(
+            (g) =>
+              `<h3>${g.category}</h3><p>From ${g.inputs.join(', ').toUpperCase()}</p><p>To ${g.outputs.join(', ').toUpperCase()}</p>`,
+          )
+          .join('') || '<p>No matching formats.</p>'
+    }
+    input.oninput = list
+    list()
+    content.insertAdjacentHTML(
+      'beforeend',
+      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MB total for merging, 16 MB per text, data or Word file and 250 MB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Password-protected PDFs must be unlocked first.</p>',
+    )
+  } else if (kind === 'privacy') {
+    content.innerHTML =
+      '<p>Convert It processes files in your browser. The app does not send your files or filenames to a server, store them in browser storage, or use analytics.</p><h3>What loads online?</h3><p>GitHub Pages serves the site, fonts and conversion engines. It receives ordinary web requests including your IP address. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">GitHub privacy policy</a></p><h3>After conversion</h3><p>Clear a tool to remove its queue or reload the page to clear all tools. Files you download remain on your device. Conversion is not a malware scan. Only open files from sources you trust.</p><p><a href="./credits.txt" target="_blank" rel="noopener noreferrer">Third-party licenses and source</a></p>'
+  } else {
+    content.innerHTML =
+      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. Select an output for each file, then convert. Download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme may turn pages into images for greater savings. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
+  }
+  dialog.showModal()
+}
+for (const b of document.querySelectorAll('[data-dialog]'))
+  b.onclick = () => showDialog(b.dataset.dialog)
+$('#close').onclick = () => dialog.close()
+dialog.onclick = (e) => {
+  const box = dialog.getBoundingClientRect()
+  if (
+    e.target === dialog &&
+    (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)
+  )
+    dialog.close()
+}

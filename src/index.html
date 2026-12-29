@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Convert It — File Converter</title>
+    <meta
+      name="description"
+      content="Convert files, compress PDFs at three quality levels and merge documents locally in your browser."
+    />
+    <link rel="icon" href="logo.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a href="./" class="brand"
+          ><img src="logo.svg" width="36" height="36" alt="" />Convert It</a
+        >
+        <nav>
+          <button data-dialog="formats">Supported formats</button
+          ><button data-dialog="help">How it works</button><span class="divider"></span>
+          <a
+            class="github"
+            href="https://github.com/dev1niscool/convert-it"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="View source on GitHub"
+            ><svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor">
+              <path
+                d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.41-4.04-1.41-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.6 11.6 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.81 1.1.81 2.23v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"
+              /></svg
+          ></a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>
+          <span id="title">File Converter</span
+          ><svg viewBox="0 0 44 44" aria-hidden="true">
+            <path
+              d="M6 21 11 5M17 28 32 13M24 39l16-5"
+              stroke="currentColor"
+              stroke-width="5.3"
+              stroke-linecap="round"
+            />
+          </svg>
+        </h1>
+        <p id="description">Convert files between formats, right in your browser.</p>
+      </section>
+      <div class="tabs" role="group" aria-label="Choose a tool">
+        <button data-tool="convert" aria-pressed="true"><i data-icon="convert"></i>Convert</button>
+        <button data-tool="compress" aria-pressed="false">
+          <i data-icon="compress"></i>Compress PDF
+        </button>
+        <button data-tool="merge" aria-pressed="false"><i data-icon="merge"></i>Merge PDF</button>
+      </div>
+      <input type="file" id="files" multiple hidden />
+      <section id="panel" aria-label="File workspace">
+        <div id="drop">
+          <div class="art" aria-hidden="true">
+            <svg class="trails" preserveAspectRatio="none" viewBox="0 0 900 350">
+              <path
+                d="M-5 128 Q54 140 100 90C162 24 246 83 222 130C203 166 170 119 216 112Q263 108 304 151M-4 295Q69 332 155 260Q225 203 296 260M910 121Q840 145 751 80Q687 30 601 110M910 280Q847 330 771 272C708 223 666 225 678 264C690 293 734 254 683 229Q640 204 605 230"
+              />
+            </svg>
+            <div class="sticker jpg"></div>
+            <div class="sticker pdf"></div>
+            <div class="sticker mp3"></div>
+            <div class="sticker doc"></div>
+          </div>
+          <div class="center">
+            <img class="folder" src="folder.svg" alt="" draggable="false" />
+            <h2 id="prompt">Drop your files here</h2>
+            <button class="primary" id="choose">
+              <i data-icon="plus"></i><span>Choose files</span>
+            </button>
+          </div>
+        </div>
+        <div id="workspace" hidden></div>
+      </section>
+      <p class="note"><i data-icon="lock"></i> Your files stay on your device</p>
+      <div id="notice" role="alert"></div>
+      <div class="sr" role="status" id="status"></div>
+    </main>
+    <footer>
+      <div class="bar">
+        <span>© 2026 Convert It</span><button data-dialog="privacy">Privacy</button>
+      </div>
+    </footer>
+    <dialog aria-labelledby="dialogTitle">
+      <div class="dialog-head">
+        <h2 id="dialogTitle"></h2>
+        <button aria-label="Close" id="close"><i data-icon="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+  </body>
+</html>

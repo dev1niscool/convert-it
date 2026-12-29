@@ -1,0 +1,28 @@
+Convert It • https://github.com/dev1niscool/convert-it
+
+Conversion engines, fonts and corresponding source
+
+FFmpeg WebAssembly @ffmpeg/core 0.13.0 (GPL 2.0 or later)
+The unmodified JavaScript wrapper and single-threaded WebAssembly engine are
+from the npm package. Complete upstream source, patches, pinned component
+sources and build instructions for this release are available from
+https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.13.0
+https://github.com/ffmpegwasm/ffmpeg.wasm/archive/refs/tags/v0.13.0.tar.gz
+See GPL-2.txt and vendor/ffmpeg-LICENSE.txt (wrapper).
+
+PDF.js 6.5.438 (Apache 2.0)
+https://github.com/mozilla/pdf.js
+See vendor/pdfjs-LICENSE.txt and license notices under vendor/wasm,
+vendor/standard_fonts, vendor/cmaps and vendor/iccs.
+
+pdf-lib 1.17.1 (MIT)
+https://github.com/Hopding/pdf-lib
+See vendor/pdf-lib-LICENSE.md and bundled dependency licenses in vendor/.
+
+fflate 0.8.4 (MIT)
+https://github.com/101arrowz/fflate
+See vendor/fflate-LICENSE.txt.
+
+DM Sans via @fontsource-variable/dm-sans 6.0.1 (OFL)
+https://fontsource.org/fonts/dm-sans
+See vendor/font-LICENSE.txt.

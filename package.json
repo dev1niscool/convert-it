@@ -1,0 +1,20 @@
+{
+  "name": "convert-it",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "type": "module",
+  "dependencies": {
+    "@ffmpeg/core": "0.13.0",
+    "@fontsource-variable/dm-sans": "6.0.1",
+    "fflate": "0.8.4",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

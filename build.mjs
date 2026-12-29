@@ -1,0 +1,43 @@
+import { cpSync, rmSync } from 'node:fs'
+
+rmSync('dist', { recursive: true, force: true })
+cpSync('src', 'dist', { recursive: true })
+function copy(src, dest) {
+  cpSync('node_modules/' + src, 'dist/vendor/' + dest, { recursive: true })
+}
+copy('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2', 'dm-sans.woff2')
+copy('@fontsource-variable/dm-sans/LICENSE', 'font-LICENSE.txt')
+copy('fflate/esm/browser.js', 'fflate.js')
+copy('fflate/LICENSE', 'fflate-LICENSE.txt')
+copy('pdf-lib/dist/pdf-lib.esm.min.js', 'pdf-lib.js')
+copy('pdf-lib/LICENSE.md', 'pdf-lib-LICENSE.md')
+copy('pdfjs-dist/LICENSE', 'pdfjs-LICENSE.txt')
+for (const part of [
+  'cmaps',
+  'standard_fonts',
+  'iccs',
+  'build/pdf.min.mjs',
+  'build/pdf.worker.min.mjs',
+]) {
+  copy('pdfjs-dist/' + part, part)
+}
+for (const part of [
+  'jbig2.wasm',
+  'qcms_bg.wasm',
+  'openjpeg.wasm',
+  'LICENSE_JBIG2',
+  'LICENSE_OPENJPEG',
+  'LICENSE_PDFJS_JBIG2',
+  'LICENSE_PDFJS_OPENJPEG',
+  'LICENSE_PDFJS_QCMS',
+  'LICENSE_QCMS',
+]) {
+  copy('pdfjs-dist/wasm/' + part, 'wasm/' + part)
+}
+for (const ext of ['js', 'wasm'])
+  copy('@ffmpeg/core/dist/umd/ffmpeg-core.' + ext, 'ffmpeg-core.' + ext)
+copy('@ffmpeg/core/LICENSE', 'ffmpeg-LICENSE.txt')
+copy('pako/LICENSE', 'pako-LICENSE.txt')
+copy('tslib/LICENSE.txt', 'tslib-LICENSE.txt')
+copy('@pdf-lib/upng/LICENSE', 'upng-LICENSE.txt')
+copy('@pdf-lib/standard-fonts/LICENSE.md', 'standard-fonts-LICENSE.md')
