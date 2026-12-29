@@ -108,9 +108,10 @@ function add(files) {
         mode === 'merge' &&
         queue().reduce((n, item) => n + item.file.size, file.size) > 350 * 1024 ** 2
       )
-        throw Error('Merge up to 350 MB at a time.')
+        throw Error('Merge up to 350 MiB at a time.')
       const limit = ['Data', 'Documents'].includes(info.category) ? 16 : 250
-      if (file.size > limit * 1024 ** 2) throw Error('The file exceeds the ' + limit + ' MB limit.')
+      if (file.size > limit * 1024 ** 2)
+        throw Error('The file exceeds the ' + limit + ' MiB limit.')
       const item = { file, ...info, to: info.outputs[0] }
       queue().push(item)
       added++
@@ -152,6 +153,12 @@ function selector(options, value, label) {
 function link(result, label = 'Download', cls = 'download') {
   return `<a class="${cls}" href="${result.url}" download="${escape(result.name)}">${icon('download')}${label}</a>`
 }
+function fileResult(result) {
+  if (!result) return ''
+  if (result.unchanged) return `<div class="meta">${escape(result.note)}</div>`
+  return `<div class="success">${escape(result.name)} · ${size(result.blob.size)} ${escape(result.note || '')}</div>
+          ${result.warning ? `<span class="error">${escape(result.warning)}</span>` : ''}`
+}
 function row(item, i) {
   const sorting = mode === 'merge'
   const { result, error } = item
@@ -160,7 +167,7 @@ function row(item, i) {
     <div class="file-icon">${thumbnail(item)}</div>
     <div class="details"><strong title="${escape(item.file.name)}">${escape(item.file.name)}</strong><div class="meta">${meta(item)}</div>
     ${error ? `<span class="error">${escape(error)}</span>` : ''}
-    ${result ? `<div class="success">${escape(result.name)} · ${size(result.blob.size)} ${escape(result.note || '')}</div>` : ''}</div>
+    ${fileResult(result)}</div>
     ${mode === 'convert' && !active ? `<div class="output">${icon('arrow')}${selector(item.outputs, item.to, 'Output for ' + item.file.name)}</div>` : ''}
     ${sorting && !active ? button('up', 'up', 'Move up', 'small', false, i === 0) + button('down', 'down', 'Move down', 'small', false, i === queue().length - 1) : ''}
     ${result ? link(result) : ''}
@@ -531,7 +538,7 @@ function showDialog(kind) {
     list()
     content.insertAdjacentHTML(
       'beforeend',
-      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MB total for merging, 16 MB per text, data or Word file and 250 MB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',
+      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MiB total for merging, 16 MiB per text, data or Word file and 250 MiB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',
     )
   } else if (kind === 'privacy') {
     content.innerHTML =

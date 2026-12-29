@@ -18,7 +18,12 @@ test('duplicate downloads are named safely even on case-insensitive filesystems'
   assert.equal(uniqueName('x.png', used), 'x.png')
   assert.equal(uniqueName('X.PNG', used), 'X (2).PNG')
   assert.equal(uniqueName('x.png', used), 'x (3).png')
-  assert.equal(size(1024), '1 KB')
+})
+test('file sizes use decimal units like Finder', () => {
+  assert.equal(size(1000), '1 KB')
+  assert.equal(size(1024), '1.02 KB')
+  assert.equal(size(1e9), '1 GB')
+  assert.equal(size(36800000), '36.8 MB')
   assert.equal(size(0), '0 B')
 })
 test('CSV handles quoted commas, line breaks, escaped quotes and trailing empty cells', () => {

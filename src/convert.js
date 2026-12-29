@@ -1,5 +1,5 @@
 import { formats, dataConvert, uniqueName } from './formats.js'
-import { canvas, encode, imageConvert } from './images.js'
+import { imageConvert } from './images.js'
 
 function worker(job, signal, progress, media = false) {
   signal.throwIfAborted()
@@ -33,7 +33,9 @@ function worker(job, signal, progress, media = false) {
     }
     signal.addEventListener('abort', cancel, { once: true })
     thread.onmessage = ({ data }) => {
-      if (data.progress != null) progress(data.progress)
+      if (job.task === 'compress' && data.port) {
+        renderImage(data, signal)
+      } else if (data.progress != null) progress(data.progress)
       else end(data.result, data.error, data)
     }
     thread.onerror = () =>
@@ -43,7 +45,7 @@ function worker(job, signal, progress, media = false) {
 }
 export async function bundle(items) {
   if (items.reduce((total, i) => total + i.blob.size, 0) > 400 * 1024 * 1024)
-    throw Error('This ZIP would exceed 400 MB. Download files separately or use smaller batches.')
+    throw Error('This ZIP would exceed 400 MiB. Download files separately or use smaller batches.')
   const { zipSync } = await import('./vendor/fflate.js')
   const entries = Object.create(null),
     names = new Set()
@@ -54,7 +56,12 @@ export async function bundle(items) {
   }
   return new Blob([zipSync(entries, { level: 0 })], { type: 'application/zip' })
 }
-async function readPDF(file, signal, visit, { firstOnly = false, ask } = {}) {
+async function readPDF(
+  file,
+  signal,
+  visit,
+  { firstOnly = false, ask, portable = false, compressing = false } = {},
+) {
   signal.throwIfAborted()
   const lib = await import('./vendor/build/pdf.min.mjs')
   const base = new URL('./vendor/', import.meta.url).href
@@ -63,6 +70,9 @@ async function readPDF(file, signal, visit, { firstOnly = false, ask } = {}) {
     data: await file.arrayBuffer(),
     isEvalSupported: false,
     enableXfa: false,
+    isOffscreenCanvasSupported: !portable && typeof OffscreenCanvas !== 'undefined',
+    ...(portable ? { isImageDecoderSupported: false } : {}),
+    ...(compressing ? { canvasMaxAreaInBytes: 16 * 1024 * 1024, stopAtErrors: true } : {}),
     cMapUrl: base + 'cmaps/',
     standardFontDataUrl: base + 'standard_fonts/',
     wasmUrl: base + 'wasm/',
@@ -87,9 +97,12 @@ async function readPDF(file, signal, visit, { firstOnly = false, ask } = {}) {
     for (let n = 1; n <= doc.numPages; n++) {
       signal.throwIfAborted()
       const page = await doc.getPage(n)
-      await visit(page, n, doc.numPages)
-      page.cleanup()
-      if (firstOnly) break
+      try {
+        const more = await visit(page, n, doc.numPages)
+        if (firstOnly || more === false) break
+      } finally {
+        page.cleanup()
+      }
     }
   } catch (e) {
     if (cancelled) throw Error('Password entry cancelled.')
@@ -101,18 +114,75 @@ async function readPDF(file, signal, visit, { firstOnly = false, ask } = {}) {
     await job.destroy()
   }
 }
-async function render(page, limit, scale, to) {
+async function render(page, limit, scale, to, imageQuality) {
   const { width, height } = page.getViewport({ scale: 1 })
   const viewport = page.getViewport({ scale: Math.min(scale, limit / Math.max(width, height)) })
   const c = document.createElement('canvas')
   c.width = Math.ceil(viewport.width)
   c.height = Math.ceil(viewport.height)
-  await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport }).promise
-  const out = canvas(c.width, c.height)
-  out.getContext('2d').drawImage(c, 0, 0)
-  c.width = c.height = 0
-  return { file: await encode(out, to || 'jpg', to ? 0.93 : 0.34), width, height }
+  try {
+    const singleImage = imageQuality !== undefined
+    const ctx = c.getContext('2d', { alpha: singleImage })
+    if (!ctx) throw Error('Not enough memory to render this page.')
+    const background = singleImage ? 'rgba(0,0,0,0)' : 'white'
+    await page.render({ canvas: c, canvasContext: ctx, viewport, background }).promise
+    // A missing decoder can otherwise leave a blank replacement image.
+    if (singleImage && ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] !== 255)
+      throw Error('Could not render this image.')
+
+    // Encode the rendered canvas directly. A second, offscreen canvas can
+    // exceed Safari's memory budget and isn't available in every browser.
+    const type = to && to !== 'jpg' ? 'image/' + to : 'image/jpeg'
+    const file = await new Promise((resolve) =>
+      c.toBlob(resolve, type, imageQuality ?? (to ? 0.93 : 0.34)),
+    )
+    if (!file?.size || file.type !== type) throw Error('Could not encode this page.')
+    return { file, width, height }
+  } finally {
+    c.width = c.height = 0
+  }
 }
+
+// Only one isolated image is requested at a time by the compression worker.
+// Return null on failure so the worker leaves that image unchanged.
+async function renderImage({ image, quality, port }, signal) {
+  let result = null
+  try {
+    await readPDF(
+      new Blob([image]),
+      signal,
+      async (page) => {
+        result = (await render(page, 2500, 1, 'jpg', quality)).file
+      },
+      { compressing: true, firstOnly: true },
+    )
+  } catch {
+    result = null
+  } finally {
+    port.postMessage(result)
+    port.close()
+  }
+}
+
+async function flatten(file, signal, progress, ceiling, portable) {
+  const pages = []
+  let size = 0
+  await readPDF(
+    file,
+    signal,
+    async (page, n, count) => {
+      const rendered = await render(page, 1050, 1.12)
+      size += rendered.file.size
+      if (size >= ceiling) return false
+      pages.push(rendered)
+      progress(0.45 + (0.45 * n) / count)
+    },
+    { portable, compressing: true },
+  )
+  if (size >= ceiling) return null
+  return worker({ task: 'pictures', files: pages }, signal, (p) => progress(0.9 + 0.1 * p))
+}
+
 // Retry only the specific document that requested authentication. Credentials
 // and decrypted files stay scoped to this operation, outside the file queue.
 async function openProtected(file, signal, ask) {
@@ -161,28 +231,23 @@ async function compress(source, level, signal, progress, { keepText = true, ask 
   }
   let best = compact.size < file.size ? compact : null,
     flattened = false
+  let renderFailed = false
   if (allowFlatten) {
-    const pages = []
-    let total = 0
-    const cutoff = Error()
-    try {
-      await readPDF(file, signal, async (page, n, count) => {
-        const rendered = await render(page, 1050, 1.12)
-        total += rendered.file.size
-        if (total >= (best || file).size) throw cutoff
-        pages.push(rendered)
-        progress(0.45 + (0.45 * n) / count)
-      })
-      const flat = await worker({ task: 'pictures', files: pages }, signal, (p) =>
-        progress(0.9 + 0.1 * p),
-      )
-      if (flat.size < (best || file).size) {
-        best = flat
-        flattened = true
+    // Retry without accelerated decoding if a browser rejects a large scan.
+    // Never publish a partial PDF or hide a rendering error as a tiny win.
+    for (const portable of [false, true]) {
+      try {
+        const ceiling = (best || file).size
+        const flat = await flatten(file, signal, progress, ceiling, portable)
+        if (flat && flat.size < ceiling) {
+          best = flat
+          flattened = true
+        }
+        break
+      } catch {
+        signal.throwIfAborted()
+        if (portable) renderFailed = true
       }
-    } catch (error) {
-      signal.throwIfAborted()
-      if (error !== cutoff && !best) throw error
     }
   }
   const protectedInput = password !== undefined
@@ -192,12 +257,19 @@ async function compress(source, level, signal, progress, { keepText = true, ask 
   }
   progress(1)
   const percent = best ? 100 * (1 - best.size / source.size) : 0
-  const note = best
-    ? (percent < 0.05 ? '<0.1' : percent.toFixed(1)) +
-      '% smaller' +
-      (flattened ? ' · Flattened' : '')
-    : 'Already optimized · Original kept'
-  return { blob: best || source, note: note + (protectedInput ? ' · Password protected' : '') }
+  const warning = renderFailed
+    ? 'Could not render all pages for Extreme compression. Try again in an updated browser.'
+    : ''
+  if (percent < 0.1) {
+    if (renderFailed) throw Error(warning)
+    return { blob: source, note: 'No meaningful reduction · Original kept', unchanged: true }
+  }
+  const note =
+    (percent >= 99.95 ? '>99.9' : percent.toFixed(1)) +
+    '% smaller' +
+    (flattened ? ' · Flattened' : '') +
+    (protectedInput ? ' · Password protected' : '')
+  return { blob: best, note, warning }
 }
 async function getText(file, ext, signal, progress, ask) {
   if (ext === 'pdf') {
@@ -273,11 +345,10 @@ async function word(text) {
 export async function processFile({ file, to }, mode, level, signal, progress, options = {}) {
   const { category, ext, outputs } = formats(file.name)
   const base = file.name.slice(0, -1 - ext.length) || 'converted'
-  if (mode === 'compress')
-    return {
-      ...(await compress(file, level, signal, progress, options)),
-      name: base + '-compressed.pdf',
-    }
+  if (mode === 'compress') {
+    const result = await compress(file, level, signal, progress, options)
+    return { ...result, name: result.unchanged ? file.name : base + '-compressed.pdf' }
+  }
   if (!outputs.includes(to)) throw Error('Unsupported output format.')
   const name = base + '.' + to
   let blob

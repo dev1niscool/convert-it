@@ -7,7 +7,7 @@ Convert local files, compress PDFs and combine documents in the browser. The sta
 ## Tools
 
 - **Convert** detects formats by filename, filters output choices, supports mixed batches, and bundles downloads in ZIP archives. Use **Supported formats** to search the current list. It is generated from [the conversion table](src/formats.js).
-- **Compress PDF** rewrites PDF objects and tries smaller JPEG replacements for compatible embedded images. Standard is selected initially. Each image replacement must be smaller, and the original file is returned if the finished document would grow.
+- **Compress PDF** rewrites PDF objects and tries smaller JPEG replacements for compatible embedded images. Standard is selected initially. Each image replacement must be smaller. Savings below 0.1% return the original with its original name. The size display uses decimal MB (1,000,000 bytes), matching Finder.
 - **Merge PDF** previews the first page and page count. Drag documents or use the up and down controls, then download a single PDF.
 
 | Preset | Maximum long edge for eligible images | JPEG quality requested | Behavior |
@@ -22,6 +22,12 @@ The workflow draws on [p2r3/convert](https://github.com/p2r3/convert), [iLovePDF
 
 Extreme starts with **Keep text selectable** checked. It shrinks images and optimizes PDF streams while retaining native text and its character mappings. To favor a smaller file, uncheck the box. This also tries a page-image copy at up to 1,050 px and 34% JPEG quality. If that version wins, the result is marked **Flattened**. A scan without a text layer still requires OCR.
 
+### Large scans
+
+The image optimizer accepts compatible JPEG and Flate images up to 100 megapixels. JPEGs are scaled during decoding where supported. Flate images are decoded a row at a time, including PNG prediction, so they do not need a full-size canvas. Compatible soft masks retain their original transparency. Extreme can render individual JPEG 2000, CMYK and other complex images and replace them with smaller RGB JPEGs while preserving page text. This conversion can change print colors. The browser's own limits still apply.
+
+With **Keep text selectable** off, the app also renders the original one page at a time. If accelerated rendering fails, it retries with software decoding. Only complete, smaller PDFs are eligible for download. If rendering fails twice, the app reports the problem and offers a smaller native result when available.
+
 ### Protected PDFs
 
 Use a PDF you are authorized to open and enter its password when prompted. Passwords are used locally for the current operation. The app never saves them to browser storage or sends them to a server.
@@ -35,7 +41,7 @@ This supports standard PDF passwords. Certificate-based encryption and rights ma
 ### Limits
 
 - Use a current browser with modules, canvas, WebAssembly and workers. Media conversion loads a large FFmpeg engine on demand. A browser can run out of memory below the nominal limits. Try smaller files or batches if this happens.
-- Maximum 100 files per batch, 250 MB each, 16 MB each for text, Word and structured data, 350 MB total for merging and 400 MB for ZIP assembly.
+- Maximum 100 files per batch, 250 MiB each, 16 MiB each for text, Word and structured data, 350 MiB total for merging and 400 MiB for ZIP assembly (1 MiB is 1,048,576 bytes).
 - PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Optional flattening may rasterize text, forms and links. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior.
 - DOCX and Markdown use plain text. PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Animated image inputs use the first frame. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
 
@@ -49,7 +55,7 @@ npm run build
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-In a second terminal, run the tests with Chrome or Chromium installed. Adjust CHROME_PATH for your machine. Without SITE_URL the browser test is skipped.
+In a second terminal, run the tests with Chrome or Chromium installed. Adjust CHROME_PATH for your machine. Without SITE_URL the browser tests are skipped.
 
 ```sh
 SITE_URL=http://127.0.0.1:8080/ CHROME_PATH=/usr/bin/chromium npm test

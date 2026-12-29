@@ -12,14 +12,12 @@ copy('fflate/LICENSE', 'fflate-LICENSE.txt')
 copy('pdf-lib/dist/pdf-lib.esm.min.js', 'pdf-lib.js')
 copy('pdf-lib/LICENSE.md', 'pdf-lib-LICENSE.md')
 copy('pdfjs-dist/LICENSE', 'pdfjs-LICENSE.txt')
-for (const part of [
-  'cmaps',
-  'standard_fonts',
-  'iccs',
-  'build/pdf.min.mjs',
-  'build/pdf.worker.min.mjs',
-]) {
+for (const part of ['cmaps', 'standard_fonts', 'iccs']) {
   copy('pdfjs-dist/' + part, part)
+}
+// Use PDF.js's compatibility build for browsers without newer JS built-ins.
+for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+  copy('pdfjs-dist/legacy/build/' + file, 'build/' + file)
 }
 for (const part of [
   'jbig2.wasm',

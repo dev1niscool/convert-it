@@ -1,5 +1,6 @@
 import {
   PDFDocument,
+  PDFObjectCopier,
   PDFArray,
   decodePDFRawStream,
   PDFName,
@@ -7,6 +8,7 @@ import {
   PDFDict,
   StandardFonts,
 } from './vendor/pdf-lib.js'
+import { decodePixels } from './pdf-pixels.js'
 import { resize, canvas, encode } from './images.js'
 const name = PDFName.of
 const report = (progress) => postMessage({ progress })
@@ -69,96 +71,97 @@ async function merge(files) {
   removeActions(result)
   return result.save()
 }
-// Reverse PNG row prediction used by many PDF producers.
-function undoPredictor(bytes, w, h, channels) {
-  const step = w * channels
-  const pixels = new Uint8Array(step * h)
-  let offset = 0
-  for (let row = 0; row < h; row++) {
-    const filter = bytes[offset++]
-    if (filter > 4) throw Error()
-    for (let x = 0; x < step; x++) {
-      const i = row * step + x
-      const a = x >= channels ? pixels[i - channels] : 0
-      const b = row ? pixels[i - step] : 0
-      const c = row && x >= channels ? pixels[i - step - channels] : 0
-      let delta = 0
-      if (filter === 1) delta = a
-      if (filter === 2) delta = b
-      if (filter === 3) delta = (a + b) >> 1
-      if (filter === 4) {
-        const p = a + b - c
-        const da = Math.abs(p - a),
-          db = Math.abs(p - b),
-          dc = Math.abs(p - c)
-        delta = da <= db && da <= dc ? a : db <= dc ? b : c
-      }
-      pixels[i] = bytes[offset++] + delta
-    }
+async function jpegSurface(bytes, w, h, width, height) {
+  // Ask the browser to scale while decoding, before allocating a canvas.
+  const blob = new Blob([bytes], { type: 'image/jpeg' })
+  const options = { imageOrientation: 'none', colorSpaceConversion: 'none' }
+  // Some engines use nearest-neighbor even when asked for a high quality
+  // bitmap. Keep a small intermediate for a smoothed final draw.
+  const factor = Math.min(2, w / width, h / height)
+  const resizeWidth = Math.round(width * factor),
+    resizeHeight = Math.round(height * factor)
+  const img = await createImageBitmap(blob, {
+    ...options,
+    resizeWidth,
+    resizeHeight,
+    resizeQuality: 'high',
+  })
+  try {
+    // Browsers without resize support may return the full-size bitmap.
+    if (!(
+      (img.width === w && img.height === h) ||
+      (img.width === resizeWidth && img.height === resizeHeight)
+    ))
+      throw Error('Unexpected JPEG dimensions')
+    const out = canvas(width, height)
+    const ctx = out.getContext('2d')
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, width, height)
+    return out
+  } finally {
+    img.close()
   }
-  return pixels
 }
-async function decodePixels(raw, w, h, rgb, predict) {
-  const channels = rgb ? 3 : 1
-  const length = w * h * channels + (predict ? h : 0)
-  let bytes = new Uint8Array(length)
-  const reader = new Blob([raw])
-    .stream()
-    .pipeThrough(new DecompressionStream('deflate'))
-    .getReader()
-  let offset = 0
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    if (offset + value.length > length) {
-      await reader.cancel()
-      throw Error()
-    }
-    bytes.set(value, offset)
-    offset += value.length
-  }
-  if (offset !== length) throw Error()
-  if (predict) bytes = undoPredictor(bytes, w, h, channels)
-  const data = new ImageData(w, h)
-  for (let i = 0, j = 0; i < data.data.length; i += 4) {
-    data.data[i] = bytes[j++]
-    data.data[i + 1] = rgb ? bytes[j++] : data.data[i]
-    data.data[i + 2] = rgb ? bytes[j++] : data.data[i]
-    data.data[i + 3] = 255
-  }
-  return createImageBitmap(data)
-}
+
 const presets = { minimal: [2500, 0.88], standard: [1580, 0.67], extreme: [900, 0.36] }
-async function downsample(doc, ref, obj, level) {
-  const dict = obj.dict
-  const get = (k) => dict.lookup(name(k))
-  const w = get('Width')?.asNumber(),
-    h = get('Height')?.asNumber()
-  const colorSpace = get('ColorSpace')
-  const space = String(colorSpace)
-  // A three-component ICC profile can stay attached to the replacement RGB JPEG.
-  // Leave CMYK, indexed colors and unsupported profiles untouched.
-  const profiledRGB =
-    colorSpace instanceof PDFArray &&
-    colorSpace.lookup(0) === name('ICCBased') &&
-    colorSpace.lookup(1)?.dict?.lookup(name('N'))?.asNumber() === 3
-  const rgb = space === '/DeviceRGB' || profiledRGB
-  const filters = get('Filter')
-  const chain = filters instanceof PDFArray ? filters.asArray() : [filters]
-  const filter = String(chain.at(-1))
+// For JPEG 2000, non-RGB scans and unusual sample mappings, render only the
+// embedded image. The original page, text, links and masks stay in the PDF.
+async function isolatedImage(doc, obj, width, height, quality) {
+  const sample = await PDFDocument.create()
+  const sheet = sample.addPage([width, height])
+  const context = sample.context
+  const copier = PDFObjectCopier.for(doc.context, context)
+  const attrs = context.obj({ Type: 'XObject', Subtype: 'Image' })
+  for (const key of [
+    'Width',
+    'Height',
+    'BitsPerComponent',
+    'ColorSpace',
+    'Filter',
+    'Decode',
+    'DecodeParms',
+    'Intent',
+    'Interpolate',
+  ]) {
+    const value = obj.dict.get(name(key))
+    if (value) attrs.set(name(key), copier.copy(value))
+  }
+  const image = context.register(PDFRawStream.of(attrs, obj.getContents()))
+  sheet.node.setXObject(name('Scan'), image)
+  sheet.node.addContentStream(
+    context.register(context.flateStream(`q ${width} 0 0 ${height} 0 0 cm /Scan Do Q`)),
+  )
+  const pdf = await sample.save({ useObjectStreams: false })
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }) => {
+      port1.close()
+      resolve(data)
+    }
+    postMessage({ image: pdf, quality, port: port2 }, [pdf.buffer, port2])
+  })
+}
+
+async function directImage(doc, obj, { w, h, width, height, rgb, filter, chain, q }) {
+  const get = (k) => obj.dict.lookup(name(k))
+  // Some PDF producers explicitly write the default sample mapping.
+  const decode = get('Decode')
   if (
-    !w ||
-    !h ||
-    w * h > 40e6 ||
-    w * h < 4096 ||
-    (!rgb && space !== '/DeviceGray') ||
-    ['SMask', 'Mask', 'Decode', 'ImageMask', 'Alternates', 'SMaskInData'].some((k) =>
-      dict.has(name(k)),
-    ) ||
-    get('BitsPerComponent')?.asNumber() !== 8
+    decode &&
+    (!(decode instanceof PDFArray) ||
+      decode.size() !== (rgb ? 6 : 2) ||
+      decode.asArray().some((v, i) => v.asNumber?.() !== i % 2))
   )
     return
-  const params = get('DecodeParms')
+  let params = get('DecodeParms')
+  if (params instanceof PDFArray) params = params.lookup(params.size() - 1)
+  if (
+    filter === '/DCTDecode' &&
+    params instanceof PDFDict &&
+    (!params.keys().length || (rgb && params.lookup(name('ColorTransform'))?.asNumber() === 1))
+  )
+    params = null
+
   let predict = false
   if (params) {
     if (filter !== '/FlateDecode' || !(params instanceof PDFDict)) return
@@ -179,35 +182,109 @@ async function downsample(doc, ref, obj, level) {
     const wrapped = doc.context.stream(bytes, { Filter: 'ASCII85Decode' })
     bytes = decodePDFRawStream(wrapped).decode()
   } else if (chain.length !== 1) return
-  let img
-  if (filter === '/DCTDecode')
-    img = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), {
-      imageOrientation: 'none',
-      colorSpaceConversion: 'none',
-    })
-  else if (filter === '/FlateDecode') img = await decodePixels(bytes, w, h, rgb, predict)
-  else return
-  if (img.width !== w || img.height !== h) {
-    img.close()
-    return
+  let surface
+  if (filter === '/DCTDecode') surface = await jpegSurface(bytes, w, h, width, height)
+  else if (filter === '/FlateDecode') {
+    const pixels = await decodePixels(bytes, w, h, rgb, predict, width, height)
+    surface = canvas(width, height)
+    surface.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0)
+  } else return
+  try {
+    return await encode(surface, 'jpg', q)
+  } finally {
+    surface.width = surface.height = 0
   }
-  const [limit, q] = presets[level]
-  const surface = resize(img, limit)
-  img.close()
-  const jpg = await encode(surface, 'jpg', q)
-  if (jpg.size >= bytes.length) return
-  doc.context.assign(
-    ref,
-    doc.context.stream(new Uint8Array(await jpg.arrayBuffer()), {
-      Type: 'XObject',
-      Subtype: 'Image',
-      Width: surface.width,
-      Height: surface.height,
-      Filter: 'DCTDecode',
-      ColorSpace: profiledRGB ? dict.get(name('ColorSpace')) : 'DeviceRGB',
-      BitsPerComponent: 8,
-    }),
+}
+
+async function downsample(doc, ref, obj, level) {
+  const dict = obj.dict
+  const get = (k) => dict.lookup(name(k))
+  const w = get('Width')?.asNumber(),
+    h = get('Height')?.asNumber()
+  const colorSpace = get('ColorSpace')
+  const space = colorSpace instanceof PDFArray ? String(colorSpace.lookup(0)) : String(colorSpace)
+  // Named color spaces can depend on page resources, which are unavailable
+  // in an isolated image. Do not guess how to interpret those samples.
+  if (
+    colorSpace &&
+    ![
+      '/DeviceGray',
+      '/DeviceRGB',
+      '/DeviceCMYK',
+      '/ICCBased',
+      '/CalGray',
+      '/CalRGB',
+      '/Lab',
+    ].includes(space)
   )
+    return
+  // A three-component ICC profile can stay attached to the replacement RGB JPEG.
+  // Use the PDF renderer for more complex color spaces and transforms.
+  const profiledRGB =
+    colorSpace instanceof PDFArray &&
+    colorSpace.lookup(0) === name('ICCBased') &&
+    colorSpace.lookup(1)?.dict?.lookup(name('N'))?.asNumber() === 3
+  const rgb = space === '/DeviceRGB' || profiledRGB
+  // An independent soft mask maps to the same unit square, regardless of
+  // image resolution. Preserve its original reference and samples. Matte
+  // colors and color-key masks would require special treatment.
+  const mask = get('SMask')
+  if (
+    mask &&
+    (!(mask instanceof PDFRawStream) ||
+      mask.dict.has(name('Matte')) ||
+      mask.dict.lookup(name('ColorSpace')) !== name('DeviceGray'))
+  )
+    return
+  const filters = get('Filter')
+  const chain = filters instanceof PDFArray ? filters.asArray() : [filters]
+  const filter = String(chain.at(-1))
+  if (
+    !Number.isSafeInteger(w) ||
+    !Number.isSafeInteger(h) ||
+    w < 1 ||
+    h < 1 ||
+    w > 65535 ||
+    h > 65535 ||
+    w * h > 100e6 ||
+    w * h < 4096 ||
+    !['/DCTDecode', '/FlateDecode', '/JPXDecode'].includes(filter) ||
+    ['Mask', 'Alternates', 'SMaskInData', 'F'].some((k) => dict.has(name(k))) ||
+    (filter !== '/JPXDecode' && get('BitsPerComponent')?.asNumber() !== 8)
+  )
+    return
+  if (get('ImageMask')?.asBoolean()) return
+  const [limit, q] = presets[level]
+  const scale = Math.min(1, limit / Math.max(w, h))
+  const width = Math.min(limit, Math.ceil(w * scale)),
+    height = Math.min(limit, Math.ceil(h * scale))
+  let jpg,
+    keepProfile = false
+  if (
+    (rgb || space === '/DeviceGray') &&
+    filter !== '/JPXDecode' &&
+    typeof OffscreenCanvas !== 'undefined'
+  ) {
+    try {
+      jpg = await directImage(doc, obj, { w, h, width, height, rgb, filter, chain, q })
+      keepProfile = !!jpg && profiledRGB
+    } catch {
+      /* The browser's native decoder may reject this encoding. */
+    }
+  }
+  if (!jpg && level === 'extreme' && obj.getContentsSize() >= 16384) {
+    jpg = await isolatedImage(doc, obj, width, height, q)
+  }
+  if (!jpg || jpg.size >= obj.getContentsSize()) return
+  // Retain interpolation, soft masks, tagging and other image metadata.
+  const output = dict.clone()
+  for (const k of ['Decode', 'DecodeParms', 'DL']) output.delete(name(k))
+  output.set(name('Width'), doc.context.obj(width))
+  output.set(name('Height'), doc.context.obj(height))
+  output.set(name('Filter'), name('DCTDecode'))
+  output.set(name('BitsPerComponent'), doc.context.obj(8))
+  if (!keepProfile) output.set(name('ColorSpace'), name('DeviceRGB'))
+  doc.context.assign(ref, PDFRawStream.of(output, new Uint8Array(await jpg.arrayBuffer())))
 }
 async function compress(file, level) {
   const doc = await read(file)

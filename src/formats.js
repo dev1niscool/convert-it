@@ -23,8 +23,8 @@ export function formats(name) {
   }
 }
 export function size(n) {
-  const i = Math.min(3, Math.max(0, Math.floor(Math.log(n || 1) / Math.log(1024))))
-  return +(n / 1024 ** i).toFixed(i ? 2 : 0) + ' ' + ['B', 'KB', 'MB', 'GB'][i]
+  const i = n >= 1e9 ? 3 : n >= 1e6 ? 2 : n >= 1e3 ? 1 : 0
+  return +(n / 1000 ** i).toFixed(i ? 2 : 0) + ' ' + ['B', 'KB', 'MB', 'GB'][i]
 }
 export function uniqueName(name, used) {
   const dot = name.lastIndexOf('.')
