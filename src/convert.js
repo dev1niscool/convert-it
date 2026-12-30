@@ -1,7 +1,8 @@
 import { formats, dataConvert, uniqueName } from './formats.js'
-import { imageConvert } from './images.js'
+import { imageConvert, rasterizeSvg } from './images.js'
 
-function worker(job, signal, progress, media = false) {
+function worker(job, signal, progress, engine = 'pdf') {
+  const media = engine === 'media'
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const qpdf = ['open', 'restore', 'protect', 'optimize'].includes(job.task)
@@ -9,7 +10,9 @@ function worker(job, signal, progress, media = false) {
       ? new Worker('./qpdf-worker.js')
       : media
         ? new Worker('./media-worker.js')
-        : new Worker('./pdf-worker.js', { type: 'module' })
+        : engine === 'file'
+          ? new Worker('./file-worker.js', { type: 'module' })
+          : new Worker('./pdf-worker.js', { type: 'module' })
     const cancel = () => end(null, 'Processing cancelled.')
     const timeout = setTimeout(
       () => end(null, 'This file took too long. Try a smaller one.'),
@@ -28,7 +31,9 @@ function worker(job, signal, progress, media = false) {
         )
       else
         resolve(
-          new Blob([result], { type: media ? 'application/octet-stream' : 'application/pdf' }),
+          result instanceof Blob
+            ? result
+            : new Blob([result], { type: media ? 'application/octet-stream' : 'application/pdf' }),
         )
     }
     signal.addEventListener('abort', cancel, { once: true })
@@ -352,12 +357,35 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
   const name = base + '.' + to
   let blob
   if (category === 'Audio' || category === 'Video') {
-    blob = await worker({ file, ext, to }, signal, progress, true)
+    blob = await worker({ file, ext, to }, signal, progress, 'media')
   } else if (category === 'Images') {
-    blob =
-      to === 'pdf'
-        ? await worker({ task: 'pictures', files: [{ file }] }, signal, progress)
-        : await imageConvert(file, to)
+    const bitmap = ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'ico', 'avif'].includes(ext)
+    const vector = ext === 'svg' || ext === 'svgz'
+    if (vector) file = await rasterizeSvg(file, ext === 'svgz', signal)
+    const advanced = (target) =>
+      worker(
+        { task: 'image', file, ext: vector ? 'png' : ext, to: target },
+        signal,
+        progress,
+        'file',
+      )
+    if (to === 'pdf') {
+      let image = file,
+        jpeg = false
+      if (!bitmap && !vector) {
+        jpeg = ['heic', 'heif', 'heics', 'heifs', 'hif', 'jpe', 'jfif'].includes(ext)
+        image = await advanced(jpeg ? 'jpg' : 'png')
+      }
+      blob = await worker({ task: 'pictures', files: [{ file: image, jpeg }] }, signal, progress)
+    } else if (vector && to === 'png') blob = file
+    else if ((bitmap || vector) && ['jpg', 'png', 'webp', 'bmp', 'ico'].includes(to)) {
+      try {
+        blob = await imageConvert(file, to)
+      } catch {
+        signal.throwIfAborted()
+        blob = await advanced(to)
+      }
+    } else blob = await advanced(to)
   } else if (ext === 'pdf' && ['png', 'jpg', 'webp'].includes(to)) {
     const pages = []
     await readPDF(

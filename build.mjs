@@ -39,3 +39,8 @@ copy('pako/LICENSE', 'pako-LICENSE.txt')
 copy('tslib/LICENSE.txt', 'tslib-LICENSE.txt')
 copy('@pdf-lib/upng/LICENSE', 'upng-LICENSE.txt')
 copy('@pdf-lib/standard-fonts/LICENSE.md', 'standard-fonts-LICENSE.md')
+// Load the 32-bit build on demand. It also runs in browsers without memory64.
+copy('@imagemagick/magick-wasm/dist/index.js', 'magick.js')
+copy('@imagemagick/magick-wasm/dist/x86/magick.wasm', 'magick.wasm')
+for (const file of ['LICENSE', 'NOTICE'])
+  copy('@imagemagick/magick-wasm/' + file, 'magick-' + file + '.txt')

@@ -70,3 +70,38 @@ export async function imageConvert(file, to) {
   }
   return encode(c, to)
 }
+
+// SVG is decoded as a browser image. It never enters the page DOM or the
+// general-purpose image library. The resulting pixels contain no active SVG.
+export async function rasterizeSvg(file, compressed, signal) {
+  const limit = 16 * 1024 * 1024
+  let stream = file.stream()
+  if (compressed) stream = stream.pipeThrough(new DecompressionStream('gzip'))
+  const reader = stream.getReader()
+  let length = 0
+  const chunks = []
+  try {
+    while (true) {
+      signal.throwIfAborted()
+      const { value, done } = await reader.read()
+      if (done) break
+      length += value.length
+      if (length > limit) throw Error('An SVG may contain up to 16 MiB of uncompressed data.')
+      chunks.push(value)
+    }
+  } finally {
+    await reader.cancel()
+  }
+  const url = URL.createObjectURL(new Blob(chunks, { type: 'image/svg+xml' }))
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    signal.throwIfAborted()
+    const surface = canvas(img.naturalWidth, img.naturalHeight)
+    surface.getContext('2d').drawImage(img, 0, 0, surface.width, surface.height)
+    return await encode(surface, 'png')
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

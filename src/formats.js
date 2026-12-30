@@ -1,5 +1,6 @@
+import { imageInputs, imageOutputs, aliases } from './image-formats.js'
 export const groups = [
-  ['Images', 'jpg jpeg png webp avif bmp gif ico', 'jpg png webp pdf bmp ico'],
+  ['Images', imageInputs, imageOutputs],
   ['PDFs', 'pdf', 'jpg png webp txt docx'],
   ['Documents', 'txt md docx', 'pdf txt docx'],
   ['Data', 'csv tsv json', 'json csv tsv txt pdf'],
@@ -19,7 +20,10 @@ export function formats(name) {
   return {
     category: group.category,
     ext,
-    outputs: group.outputs.filter((x) => x !== (ext === 'jpeg' ? 'jpg' : ext)),
+    outputs: group.outputs.filter(
+      (x) =>
+        x !== (group.category === 'Images' && Object.hasOwn(aliases, ext) ? aliases[ext] : ext),
+    ),
   }
 }
 export function size(n) {

@@ -1,3 +1,5 @@
+import { pickOutput, catalog } from './format-picker.js'
+import { sampleOutputs } from './image-formats.js'
 import { decorate, icon } from './icons.js'
 import { groups, formats, size, extension } from './formats.js'
 import { processFile, merge, bundle, preview } from './convert.js'
@@ -146,7 +148,14 @@ function meta(item) {
     (item.count ? ' · ' + item.count + ' page' + (item.count === 1 ? '' : 's') : '')
   )
 }
+function commonOutputs(items) {
+  return items[0].outputs.filter((o) => items.every((x) => x.outputs.includes(o)))
+}
 function selector(options, value, label) {
+  if (options.length > 12) {
+    const caption = value.toUpperCase() || 'Mixed'
+    return `<button class="format-button" data-action="format" aria-haspopup="dialog" aria-label="${escape(label)}, ${caption}">${caption}${icon('down')}</button>`
+  }
   return `<select aria-label="${escape(label)}">${options.map((x) => `<option value="${x}" ${x === value ? 'selected' : ''}>${x.toUpperCase() || 'Mixed'}</option>`).join('')}</select>`
 }
 function link(result, label = 'Download', cls = 'download') {
@@ -180,7 +189,13 @@ function hints() {
       tips.add('Document conversions use plain text. Layout and embedded images are omitted.')
     if (ext === 'pdf' && ['jpg', 'png', 'webp'].includes(to))
       tips.add('Multiple pages download as a ZIP of images.')
-    if (ext === 'gif' || ext === 'ico') tips.add('Only the first image is converted.')
+    if (category === 'Images' && to === 'svg') tips.add('SVG output embeds the image as a bitmap.')
+    if (category === 'Images' && sampleOutputs.split(' ').includes(to))
+      tips.add(
+        'Raw pixels have no header. Keep the original width and height for opening the output.',
+      )
+    if (['gif', 'ico', 'heics', 'heifs', 'apng', 'tiff', 'tif', 'mng'].includes(ext))
+      tips.add('Only the first image is converted.')
     if (category === 'Video' || category === 'Audio')
       tips.add('The media engine downloads on first use. Large files can take several minutes.')
   }
@@ -198,10 +213,7 @@ function render() {
   }
   const mergeResult = mode === 'merge' ? merged : null
   const done = items.filter((x) => x.result).length
-  const common =
-    mode === 'convert' && count > 1
-      ? items[0].outputs.filter((o) => items.every((x) => x.outputs.includes(o)))
-      : []
+  const common = mode === 'convert' && count > 1 ? commonOutputs(items) : []
   const all = common.length
     ? `<label class="all">Convert all to ${selector(['', ...common], items.every((x) => x.to === items[0].to) ? items[0].to : '', 'Output for all files')}</label>`
     : ''
@@ -271,7 +283,10 @@ function move(from, to) {
   $('#status').textContent = item.file.name + ' moved to position ' + (to + 1)
 }
 function prepared(data) {
-  return { ...data, url: URL.createObjectURL(data.blob) }
+  // The link is a download, even when the browser can preview this MIME
+  // type. Keep the original Blob for ZIP export.
+  const download = data.blob.slice(0, data.blob.size, 'application/octet-stream')
+  return { ...data, url: URL.createObjectURL(download) }
 }
 function friendly(error) {
   const msg = error.message || ''
@@ -421,6 +436,29 @@ workspace.addEventListener('click', (e) => {
     i = Number(b.closest('.row')?.dataset.index)
   if (action === 'cancel') return active?.abort()
   if (active) return
+  if (action === 'format') {
+    const all = !Number.isInteger(i)
+    const items = queue()
+    const choices = all ? commonOutputs(items) : items[i].outputs
+    const selected = all
+      ? items.every((x) => x.to === items[0].to)
+        ? items[0].to
+        : ''
+      : items[i].to
+    return pickOutput(dialog, choices, selected, (value) => {
+      if (active || !choices.includes(value)) return
+      for (const item of all ? items : [items[i]]) {
+        if (item.to !== value) {
+          clearResult(item)
+          item.to = value
+        }
+      }
+      render()
+      workspace
+        .querySelector((all ? '.all' : '[data-index="' + i + '"]') + ' .format-button')
+        ?.focus()
+    })
+  }
   if (action === 'add') return pick.click()
   if (action === 'run' || action === 'zip') return run(action === 'zip')
   notice.textContent = ''
@@ -505,24 +543,7 @@ function showDialog(kind) {
     formats: 'Supported formats',
   }[kind]
   if (kind === 'formats') {
-    content.innerHTML =
-      '<input type="search" placeholder="Search formats, e.g. PNG" aria-label="Search formats"><div id="list"></div>'
-    const input = content.querySelector('input')
-    function list() {
-      const query = input.value.trim().toLowerCase().replace(/^\./, '')
-      $('#list').innerHTML =
-        groups
-          .filter((g) =>
-            [g.category.toLowerCase(), ...g.inputs, ...g.outputs].some((v) => v.includes(query)),
-          )
-          .map(
-            (g) =>
-              `<h3>${g.category}</h3><p>From ${g.inputs.join(', ').toUpperCase()}</p><p>To ${g.outputs.join(', ').toUpperCase()}</p>`,
-          )
-          .join('') || '<p>No matching formats.</p>'
-    }
-    input.oninput = list
-    list()
+    catalog(dialog)
     content.insertAdjacentHTML(
       'beforeend',
       '<h3>File limits</h3><p>Up to 100 files per batch, 350 MiB total for merging, 16 MiB per text, data or Word file and 250 MiB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',

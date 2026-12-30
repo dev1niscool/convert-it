@@ -868,3 +868,112 @@ fieldset small {
 #passwordDialog .controls {
   margin-top: 14px;
 }
+
+.format-button {
+  background: white;
+  border: 1px solid #dedcd8;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+  min-width: 94px;
+  justify-content: space-between;
+}
+.format-button:hover,
+.format-grid button:hover {
+  border-color: var(--accent);
+}
+.format-button svg {
+  width: 15px;
+  height: 15px;
+}
+.format-results {
+  max-height: min(48svh, 430px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 5px 5px 2px;
+  scrollbar-color: #d9d6d1 transparent;
+}
+#content .format-results h3 {
+  font-size: 14px;
+  margin: 16px 0 8px;
+}
+.format-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.format-grid button {
+  min-height: 42px;
+  padding: 7px 4px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+}
+.format-grid button[aria-pressed='true'] {
+  color: #c83c11;
+  background: #fff5ee;
+  border-color: var(--accent);
+}
+.format-grid button:focus-visible {
+  outline-offset: -3px;
+}
+.format-count,
+.no-formats {
+  padding: 12px 0;
+  font-size: 14px;
+}
+.format-results details {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.format-results summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--ink);
+}
+.format-results summary span {
+  float: right;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+}
+.format-results p {
+  font-size: 14px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.format-results p b {
+  color: var(--ink);
+}
+@media (max-width: 510px) {
+  .format-button {
+    min-width: 68px;
+    max-width: 100px;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    gap: 4px;
+    padding: 8px 7px;
+  }
+  .output .format-button svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+  .format-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  dialog {
+    padding: 19px;
+  }
+  .format-results {
+    max-height: min(46dvh, 360px);
+  }
+  #content input {
+    font-size: 16px;
+  }
+}

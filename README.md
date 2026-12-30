@@ -18,6 +18,12 @@ Convert local files, compress PDFs and combine documents in the browser. The sta
 
 The workflow draws on [p2r3/convert](https://github.com/p2r3/convert), [iLovePDF compression](https://www.ilovepdf.com/compress_pdf) and [iLovePDF merging](https://www.ilovepdf.com/merge_pdf). This is an independent implementation. Its settings and results are specific to this app.
 
+### Images
+
+HEIC and HEIF photos open directly in the browser. JPG is the default output, with PNG, WebP, PDF, TIFF, AVIF, JPEG XL and other choices available from the searchable output picker. Use **Convert all to** to change the destination for a batch. HEIC and HEIF are input formats only.
+
+The app loads ImageMagick WebAssembly on demand for formats the browser cannot handle directly. Only the first image or composite is converted. Camera RAW support varies by camera and codec. Rendered images can lose metadata, layers, HDR information and original color profiles. SVG exports embed a bitmap. Raw pixel exports such as RGB and CMYK require the image dimensions when opened.
+
 ### Extreme compression
 
 Extreme automatically compares an optimized PDF with an image-only copy at up to 1,050 px and 34% JPEG quality. When the image-only version is smaller, the result is marked **Flattened**. Choose Minimal or Standard to retain existing selectable text. A scan without a text layer still requires OCR.

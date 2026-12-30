@@ -34,3 +34,8 @@ https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.2.2
 This software is based in part on the work of the Independent JPEG Group.
 See vendor/qpdf/ for the license files and notices.
 The source archives and build commands are pinned in scripts/build-qpdf.sh.
+
+ImageMagick for WebAssembly @imagemagick/magick-wasm 0.0.47 (Apache 2.0)
+https://github.com/dlemstra/magick-wasm/tree/b59a18831e1a3120cbc6934820d2f65a3d55f532
+See vendor/magick-LICENSE.txt and vendor/magick-NOTICE.txt for included
+libraries, versions, sources and license terms, including libheif and LibRaw.

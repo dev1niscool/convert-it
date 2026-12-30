@@ -314,7 +314,7 @@ async function pictures(files) {
   for (const [i, entry] of files.entries()) {
     const { file, width, height } = entry
     let picture
-    if (width) picture = await doc.embedJpg(await file.arrayBuffer())
+    if (width || entry.jpeg) picture = await doc.embedJpg(await file.arrayBuffer())
     else {
       const img = await createImageBitmap(file)
       const surface = resize(img, Infinity, false)
