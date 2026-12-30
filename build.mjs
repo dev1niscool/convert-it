@@ -1,4 +1,5 @@
-import { cpSync, rmSync } from 'node:fs'
+import { cpSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { gzipSync, gunzipSync } from 'node:zlib'
 
 rmSync('dist', { recursive: true, force: true })
 cpSync('src', 'dist', { recursive: true })
@@ -44,3 +45,38 @@ copy('@imagemagick/magick-wasm/dist/index.js', 'magick.js')
 copy('@imagemagick/magick-wasm/dist/x86/magick.wasm', 'magick.wasm')
 for (const file of ['LICENSE', 'NOTICE'])
   copy('@imagemagick/magick-wasm/' + file, 'magick-' + file + '.txt')
+
+// Pandoc runs in a private in-memory WASI instance. Keep the large engine
+// separate and compress it here so Pages doesn't need dynamic compression.
+for (const file of readdirSync('node_modules/@bjorn3/browser_wasi_shim/dist')) {
+  if (file.endsWith('.js')) copy('@bjorn3/browser_wasi_shim/dist/' + file, 'wasi/' + file)
+}
+for (const license of ['LICENSE-MIT', 'LICENSE-APACHE'])
+  copy('@bjorn3/browser_wasi_shim/' + license, 'wasi/' + license + '.txt')
+const pandoc = 'node_modules/pandoc-wasm/src/'
+const core = readFileSync(pandoc + 'core.js', 'utf8')
+writeFileSync(
+  'dist/vendor/pandoc.js',
+  core.replace('"@bjorn3/browser_wasi_shim"', '"./wasi/index.js"'),
+)
+writeFileSync(
+  'dist/vendor/pandoc.wasm.gz',
+  gzipSync(readFileSync(pandoc + 'pandoc.wasm'), { level: 6 }),
+)
+copy('pandoc-wasm/LICENSE', 'pandoc-LICENSE.txt')
+
+cpSync('node_modules/confbox/dist', 'dist/vendor/confbox', {
+  recursive: true,
+  filter: (src) => !src.endsWith('.d.mts') && !src.endsWith('.gz'),
+})
+copy('confbox/LICENSE', 'confbox/LICENSE.txt')
+writeFileSync(
+  'dist/vendor/confbox/THIRD-PARTY-LICENSES.md',
+  gunzipSync(readFileSync('node_modules/confbox/dist/THIRD-PARTY-LICENSES.md.gz')),
+)
+
+// Browser modules match SheetJS CE's signed npm distribution and 0.20.3 CDN tarball.
+copy('@e965/xlsx/xlsx.mjs', 'sheet/xlsx.mjs')
+copy('@e965/xlsx/dist/cpexcel.full.mjs', 'sheet/cpexcel.full.mjs')
+copy('@e965/xlsx/dist/xlsx.zahl.mjs', 'sheet/numbers.mjs')
+copy('@e965/xlsx/LICENSE', 'sheet/LICENSE.txt')

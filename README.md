@@ -30,6 +30,13 @@ Select an audio format to extract a video's first audio track, a still image to 
 
 Local subtitles such as SRT, WebVTT and ASS can be converted between timed text formats. Styling and positioning can change. Tracker modules such as MOD, XM, S3M and IT render to 44.1 kHz stereo audio using libopenmpt. Modules are limited to ten minutes and 16 MiB.
 
+### Documents, spreadsheets and archives
+
+- **Documents** use Pandoc in a disposable, sandboxed worker for DOCX, ODT, Markdown, EPUB, PPTX, RTF, HTML and more. Heading structure and basic formatting can carry over. Layout, media and other details can change. The app drops raw markup, uses a limited set of attributes, and includes eligible embedded PNG, GIF and JPEG images in supported exports. It does not fetch external resources. Document conversions to and from PDF use plain text.
+- **Source code** converts to readable listings, including highlighted HTML. The app never runs source files. Bibliography conversions include BibTeX, BibLaTeX and CSL JSON.
+- **Spreadsheets** read values from the first sheet with SheetJS. Output uses a new workbook without macros, formulas, styling or embedded objects. Date cells may become ISO strings. Older workbook formats have lower limits. Structured data conversions include JSON Lines, JSON5, JSONC, YAML, TOML and INI. Use consistent column names for tables.
+- **Archives** can be repacked as ZIP, 7Z, TAR, compressed TAR, CPIO and ISO 9660. Comic archives support CBZ, CB7 and CBT. A raw compressed stream becomes one file inside its new container. The app rejects unsafe paths, links, encrypted members and special entries. File permissions are reset. Conversion does not verify that files inside archives are safe to open.
+
 ### Extreme compression
 
 Extreme automatically compares an optimized PDF with an image-only copy at up to 1,050 px and 34% JPEG quality. When the image-only version is smaller, the result is marked **Flattened**. Choose Minimal or Standard to retain existing selectable text. A scan without a text layer still requires OCR.
@@ -53,9 +60,10 @@ This supports standard PDF passwords. Certificate-based encryption and rights ma
 ### Limits
 
 - Use a current browser with modules, canvas, WebAssembly and workers. Media conversion loads a large FFmpeg engine on demand. A browser can run out of memory below the nominal limits. Try smaller files or batches if this happens.
-- Maximum 100 files per batch, 250 MiB each, 16 MiB each for text, Word and structured data, 350 MiB total for merging and 400 MiB for ZIP assembly (1 MiB is 1,048,576 bytes).
+- Maximum 100 files per batch, 250 MiB each, 16 MiB each for documents, spreadsheets, source, structured data, subtitles and tracker modules, 96 MiB each for archives, 350 MiB total for merging and 400 MiB for ZIP assembly (1 MiB is 1,048,576 bytes).
 - PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Extreme may turn text, forms and links into images. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior.
-- DOCX and Markdown use plain text. PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
+- Archive conversion supports up to 5,000 entries and 128 MiB expanded. ZIP-based documents are limited to 4,000 parts and 64 MiB expanded. Tables are limited to two million cells.
+- PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
 
 ## Development
 
@@ -77,8 +85,12 @@ SITE_URL=http://127.0.0.1:8080/ CHROME_PATH=/usr/bin/chromium npm test
 
 The app ships a worker-only WebAssembly build of [qpdf 12.4.4](https://github.com/qpdf/qpdf/releases/tag/v12.4.4). No compiler is needed for normal development or deployment. To regenerate the files in `src/vendor/qpdf`, activate Emscripten 3.1.74 on Linux and run `scripts/build-qpdf.sh`. The script verifies pinned source archives before building qpdf, zlib and libjpeg-turbo. Recheck the licenses, scan the new files and rerun the browser tests after any update.
 
+### Rebuilding libarchive
+
+Run `scripts/build-archive.sh` with the same Emscripten version to build the worker from pinned sources. The wrapper in `scripts/archive.c` uses memory buffers and a private temporary filesystem for writers that require it. It never extracts members to disk or launches an external program.
+
 ## Security and privacy
 
 Files stay in the browser. GitHub Pages receives requests for static assets. No analytics or remote conversion service is involved. Filenames are escaped in the UI. Media conversion uses fixed virtual paths, a file protocol allowlist and disposable workers. PDF conversion does not enable scripting in PDF.js. Never assume conversion makes an untrusted file safe. The app is not an antivirus scanner or PDF sanitizer.
 
-Dependencies are version-locked. The build copies selected browser assets and licenses from installed packages alongside the vendored qpdf worker engine. See [third-party licenses and source](src/credits.txt). When updating dependencies, check the lockfile and release sources, run npm audit and npm audit signatures, and scan both dependencies and built files with current malware definitions.
+Dependencies are version-locked. The build copies selected browser assets and licenses from installed packages alongside the vendored qpdf, libarchive and libopenmpt worker engines. See [third-party licenses and source](src/credits.txt). When updating dependencies, check the lockfile and release sources, run npm audit and npm audit signatures, and scan both dependencies and built files with current malware definitions.

@@ -1,3 +1,7 @@
+import { dataGroups } from './data-formats.js'
+import { rowsFromItems, records, delimited } from './tables.js'
+import { archiveGroups, archives } from './archive-formats.js'
+import { documentGroups } from './document-formats.js'
 import {
   audioInputs,
   audioOutputs,
@@ -10,8 +14,9 @@ import { imageInputs, imageOutputs, aliases } from './image-formats.js'
 export const groups = [
   ['Images', imageInputs, imageOutputs],
   ['PDFs', 'pdf', 'jpg png webp txt docx'],
-  ['Documents', 'txt md docx', 'pdf txt docx'],
-  ['Data', 'csv tsv json', 'json csv tsv txt pdf'],
+  ...documentGroups,
+  ...archiveGroups,
+  ...dataGroups,
   ['Audio', audioInputs, audioOutputs],
   ['Video', videoInputs, videoOutputs],
   ['Subtitles', subInputs, subOutputs],
@@ -23,7 +28,12 @@ export const groups = [
   ],
 ].map(([category, from, to]) => ({ category, inputs: from.split(' '), outputs: to.split(' ') }))
 
-export const extension = (name) => (name.includes('.') ? name.split('.').pop().toLowerCase() : '')
+export function extension(name) {
+  const parts = name.toLowerCase().split('.')
+  if (parts.length < 2) return ''
+  const compound = parts.slice(-2).join('.')
+  return parts.length > 2 && Object.hasOwn(archives, compound) ? compound : parts.at(-1)
+}
 export function formats(name) {
   const ext = extension(name)
   const group = groups.find((g) => g.inputs.includes(ext))
@@ -43,7 +53,7 @@ export function size(n) {
   return +(n / 1000 ** i).toFixed(i ? 2 : 0) + ' ' + ['B', 'KB', 'MB', 'GB'][i]
 }
 export function uniqueName(name, used) {
-  const dot = name.lastIndexOf('.')
+  const dot = name.length - extension(name).length - 1
   let candidate = name
   for (let i = 2; used.has(candidate.toLowerCase()); i++)
     candidate = name.slice(0, dot) + ' (' + i + ')' + name.slice(dot)
@@ -77,43 +87,8 @@ export function parseRows(text, sep) {
 }
 export function dataConvert(text, ext, to) {
   if (to === 'txt' || to === 'pdf') return text
-  let rows
-  if (ext === 'json') {
-    const items = JSON.parse(text)
-    if (!Array.isArray(items) || !items.length || items.some((x) => !x || typeof x !== 'object'))
-      throw Error('Use a JSON array of objects or rows.')
-    if (items.every(Array.isArray)) rows = items
-    else {
-      const keys = [...new Set(items.flatMap(Object.keys))]
-      if (keys.length * items.length > 2000000) throw Error('This table has too many cells.')
-      rows = [keys, ...items.map((x) => keys.map((k) => (Object.hasOwn(x, k) ? x[k] : '')))]
-    }
-  } else rows = parseRows(text, ext === 'tsv' ? '\t' : ',')
-  if (to === 'json') {
-    const [keys, ...items] = rows
-    if (
-      !keys ||
-      keys.some((x) => !x) ||
-      new Set(keys).size !== keys.length ||
-      items.some((x) => x.length !== keys.length)
-    )
-      throw Error('Use unique column headings and the same number of fields in each row.')
-    return JSON.stringify(
-      items.map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i]]))),
-      null,
-      2,
-    )
-  }
-  const sep = to === 'csv' ? ',' : '\t'
-  return rows
-    .map((r) =>
-      r
-        .map((x) => {
-          let s = x && typeof x === 'object' ? JSON.stringify(x) : String(x ?? '')
-          if (/^[\s]*[=+@-]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = "'" + s
-          return /["\n\r]/.test(s) || s.includes(sep) ? '"' + s.replaceAll('"', '""') + '"' : s
-        })
-        .join(sep),
-    )
-    .join('\r\n')
+  const rows =
+    ext === 'json' ? rowsFromItems(JSON.parse(text)) : parseRows(text, ext === 'tsv' ? '\t' : ',')
+  if (to === 'json') return JSON.stringify(records(rows), null, 2)
+  return delimited(rows, to === 'csv' ? ',' : '\t')
 }

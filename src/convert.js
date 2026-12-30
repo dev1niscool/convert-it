@@ -1,4 +1,4 @@
-import { formats, dataConvert, uniqueName } from './formats.js'
+import { formats, uniqueName } from './formats.js'
 import { imageConvert, rasterizeSvg } from './images.js'
 
 function worker(job, signal, progress, engine = 'pdf') {
@@ -358,7 +358,26 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
   if (!outputs.includes(to)) throw Error('Unsupported output format.')
   const name = base + '.' + to
   let blob
-  if (category === 'Tracker modules') {
+  if (['Data', 'Spreadsheets'].includes(category)) {
+    const converted = await worker(
+      {
+        task: 'data',
+        file,
+        ext,
+        to: to === 'pdf' ? 'txt' : to,
+        spreadsheet: category === 'Spreadsheets',
+      },
+      signal,
+      progress,
+      'file',
+    )
+    blob =
+      to === 'pdf'
+        ? await worker({ task: 'text', text: await converted.text() }, signal, progress)
+        : converted
+  } else if (['Archives', 'Comic archives'].includes(category)) {
+    blob = await worker({ task: 'archive', file, ext, to }, signal, progress, 'file')
+  } else if (category === 'Tracker modules') {
     const pcm = await worker(
       { file },
       signal,
@@ -407,6 +426,24 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
         blob = await advanced(to)
       }
     } else blob = await advanced(to)
+  } else if (
+    ['Documents', 'Bibliographies', 'Source code'].includes(category) &&
+    !(ext === 'txt' && ['docx', 'pdf'].includes(to)) &&
+    !(ext === 'docx' && ['txt', 'pdf'].includes(to)) &&
+    !(category === 'Source code' && ['txt', 'pdf'].includes(to))
+  ) {
+    const textPdf = to === 'pdf'
+    const converted = await worker(
+      { task: 'document', file, ext, to: textPdf ? 'txt' : to },
+      signal,
+      (p) => progress(p * (textPdf ? 0.7 : 1)),
+      'file',
+    )
+    blob = textPdf
+      ? await worker({ task: 'text', text: await converted.text() }, signal, (p) =>
+          progress(0.7 + 0.3 * p),
+        )
+      : converted
   } else if (ext === 'pdf' && ['png', 'jpg', 'webp'].includes(to)) {
     const pages = []
     await readPDF(
@@ -425,8 +462,7 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
     if (pages.length > 1) return { name: base + '-' + to + '.zip', blob: await bundle(pages) }
     blob = pages[0].blob
   } else {
-    let text = await getText(file, ext, signal, progress, options.ask)
-    if (category === 'Data') text = dataConvert(text, ext, to)
+    const text = await getText(file, ext, signal, progress, options.ask)
     if (to === 'pdf') blob = await worker({ task: 'text', text }, signal, progress)
     else if (to === 'docx') blob = await word(text)
     else blob = new Blob([text], { type: 'text/plain;charset=utf-8' })

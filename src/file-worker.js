@@ -2,7 +2,16 @@
 self.onmessage = async ({ data: job }) => {
   try {
     let result
-    if (job.task === 'image') {
+    if (job.task === 'data') {
+      const { convertData } = await import('./data.js')
+      result = await convertData(job)
+    } else if (job.task === 'archive') {
+      const { repack } = await import('./archives.js')
+      result = await repack(job)
+    } else if (job.task === 'document') {
+      const { documentConvert } = await import('./documents.js')
+      result = await documentConvert(job)
+    } else if (job.task === 'image') {
       const { transformImage } = await import('./advanced-images.js')
       result = await transformImage(job)
     }

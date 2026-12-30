@@ -111,9 +111,19 @@ function add(files) {
         queue().reduce((n, item) => n + item.file.size, file.size) > 350 * 1024 ** 2
       )
         throw Error('Merge up to 350 MiB at a time.')
-      const limit = ['Data', 'Documents', 'Tracker modules', 'Subtitles'].includes(info.category)
+      const limit = [
+        'Data',
+        'Spreadsheets',
+        'Documents',
+        'Bibliographies',
+        'Source code',
+        'Tracker modules',
+        'Subtitles',
+      ].includes(info.category)
         ? 16
-        : 250
+        : ['Archives', 'Comic archives'].includes(info.category)
+          ? 96
+          : 250
       if (file.size > limit * 1024 ** 2)
         throw Error('The file exceeds the ' + limit + ' MiB limit.')
       const item = { file, ...info, to: info.outputs[0] }
@@ -188,8 +198,26 @@ function row(item, i) {
 function hints() {
   const tips = new Set()
   for (const { category, ext, to } of queue()) {
-    if (ext === 'docx' || to === 'docx' || ext === 'md')
-      tips.add('Document conversions use plain text. Layout and embedded images are omitted.')
+    if ((category === 'Documents' && to === 'pdf') || (ext === 'pdf' && to === 'docx'))
+      tips.add('This conversion uses plain text. Layout and embedded images are omitted.')
+    else if (category === 'Documents' && !['txt'].includes(to) && ext !== 'txt')
+      tips.add('Document layout may change. Some images and interactive elements may be omitted.')
+    if (category === 'Spreadsheets')
+      tips.add(
+        'Only values from the first worksheet are converted. Formatting, formulas and macros are omitted.',
+      )
+    if (
+      category === 'Data' &&
+      !['csv', 'tsv'].includes(ext) &&
+      ['csv', 'tsv', 'xlsx', 'ods', 'xls'].includes(to)
+    )
+      tips.add('For table output, use an object, a list of records or a list of rows.')
+    if (['Archives', 'Comic archives'].includes(category))
+      tips.add(
+        'Up to 5,000 files and 128 MiB expanded. Encrypted entries and links are unsupported. File permissions are reset.',
+      )
+    if (category === 'Source code')
+      tips.add('Source files are exported as readable text or code listings. Code is never run.')
     if (ext === 'pdf' && ['jpg', 'png', 'webp'].includes(to))
       tips.add('Multiple pages download as a ZIP of images.')
     if (category === 'Images' && to === 'svg') tips.add('SVG output embeds the image as a bitmap.')
@@ -561,7 +589,7 @@ function showDialog(kind) {
     catalog(dialog)
     content.insertAdjacentHTML(
       'beforeend',
-      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MiB total for merging, 16 MiB per text, data or Word file and 250 MiB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>DOCX and Markdown conversions use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',
+      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MiB total for merging, 16 MiB per document, text, data, subtitle or tracker file, 96 MiB per archive and 250 MiB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>Conversions between PDFs and other documents use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',
     )
   } else if (kind === 'privacy') {
     content.innerHTML =

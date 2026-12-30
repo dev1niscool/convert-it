@@ -45,3 +45,29 @@ https://lib.openmpt.org/libopenmpt/
 Unmodified bin/wasm files from the official JavaScript release
 https://lib.openmpt.org/files/libopenmpt/dev/libopenmpt-0.8.11+release.dev.js.tar.gz
 SHA-256 4b8795d41d645049825eed5cc0135c5e2b9a10669e70086c5102c425b780ac4b
+
+Pandoc 3.14 (GPL 2.0 or later, see GPL-2.txt) via pandoc-wasm 1.2.0
+https://github.com/jgm/pandoc/tree/3.14
+https://github.com/pandoc/pandoc-wasm/tree/57d2ccb781ab3d691a98225d2f327ab13d9df0a3
+The original engine is distributed gzip-compressed. The MIT JavaScript
+wrapper uses a local module path. See vendor/pandoc-LICENSE.txt.
+
+@bjorn3/browser_wasi_shim 0.4.2 (MIT or Apache 2.0)
+https://github.com/bjorn3/browser_wasi_shim
+See vendor/wasi/LICENSE-MIT.txt and LICENSE-APACHE.txt.
+
+confbox 0.3.2 (MIT)
+https://github.com/unjs/confbox
+See vendor/confbox/LICENSE.txt and THIRD-PARTY-LICENSES.md.
+
+libarchive 3.8.12 with zlib 1.4, bzip2 1.0.8, liblzma 5.8.5,
+LZ4 1.12.0 and Zstandard 1.6.0, compiled with Emscripten 3.1.74.
+See vendor/archive/*-LICENSE.txt for notices. Pinned sources and the
+in-memory converter are in scripts/build-archive.sh and scripts/archive.c
+at https://github.com/dev1niscool/convert-it.
+
+SheetJS Community Edition 0.20.3 (Apache 2.0, see vendor/sheet/LICENSE.txt)
+https://git.sheetjs.com/SheetJS/sheetjs
+Browser modules from @e965/xlsx 0.20.3 matched the corresponding files
+in https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+SHA-256 8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8
