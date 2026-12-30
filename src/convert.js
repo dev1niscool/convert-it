@@ -8,11 +8,13 @@ function worker(job, signal, progress, engine = 'pdf') {
     const qpdf = ['open', 'restore', 'protect', 'optimize'].includes(job.task)
     const thread = qpdf
       ? new Worker('./qpdf-worker.js')
-      : media
-        ? new Worker('./media-worker.js')
-        : engine === 'file'
-          ? new Worker('./file-worker.js', { type: 'module' })
-          : new Worker('./pdf-worker.js', { type: 'module' })
+      : engine === 'tracker'
+        ? new Worker('./tracker-worker.js')
+        : media
+          ? new Worker('./media-worker.js')
+          : engine === 'file'
+            ? new Worker('./file-worker.js', { type: 'module' })
+            : new Worker('./pdf-worker.js', { type: 'module' })
     const cancel = () => end(null, 'Processing cancelled.')
     const timeout = setTimeout(
       () => end(null, 'This file took too long. Try a smaller one.'),
@@ -356,7 +358,26 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
   if (!outputs.includes(to)) throw Error('Unsupported output format.')
   const name = base + '.' + to
   let blob
-  if (category === 'Audio' || category === 'Video') {
+  if (category === 'Tracker modules') {
+    const pcm = await worker(
+      { file },
+      signal,
+      (p) => progress(to === 'wav' ? p : p * 0.5),
+      'tracker',
+    )
+    blob =
+      to === 'wav'
+        ? pcm
+        : await worker(
+            { file: pcm, ext: 'wav', to },
+            signal,
+            (p) => progress(0.5 + p * 0.5),
+            'media',
+          )
+  } else if (
+    ['Audio', 'Video', 'Subtitles'].includes(category) ||
+    (['gif', 'apng'].includes(ext) && ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(to))
+  ) {
     blob = await worker({ file, ext, to }, signal, progress, 'media')
   } else if (category === 'Images') {
     const bitmap = ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'ico', 'avif'].includes(ext)

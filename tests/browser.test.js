@@ -26,6 +26,13 @@ test(
       if (!r.ok() && r.status() !== 304) errors.push(r.status() + ' ' + r.url())
     })
     const click = (s) => page.locator(s).first().click()
+    const choose = async (type) => {
+      if (await page.locator('.row .format-button').count()) {
+        await click('.row .format-button')
+        await page.fill('#content input', type)
+        await click('[data-format="' + type + '"]')
+      } else await page.locator('.row select').selectOption(type)
+    }
     const attach = (items) => page.locator('#files').setInputFiles(items)
     const save = async (selector) => {
       const [download] = await Promise.all([page.waitForEvent('download'), click(selector)])
@@ -73,15 +80,44 @@ test(
     wav.write('data', 36)
     wav.writeUInt32LE(wav.length - 44, 40)
     await attach([{ name: 'silence.wav', mimeType: 'audio/wav', buffer: wav }])
-    await page.locator('.row select').selectOption('flac')
+    await choose('flac')
     await click('[data-action=run]')
     const flac = await save('.download')
     assert.equal(flac.toString('ascii', 0, 4), 'fLaC')
+    await choose('aiff')
+    await click('[data-action=run]')
+    const aiff = await save('.download')
+    assert.equal(aiff.toString('ascii', 8, 12), 'AIFF')
+    await click('[data-action=clear]')
+    await attach([
+      {
+        name: 'captions.srt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nLocal captions\n'),
+      },
+    ])
+    await choose('vtt')
+    await click('[data-action=run]')
+    const captions = (await save('.download')).toString()
+    assert.match(captions, /^WEBVTT/)
+    assert.match(captions, /Local captions/)
+    await click('[data-action=clear]')
+    // A ProTracker file containing a single empty pattern, no samples.
+    const silent = Buffer.alloc(2108)
+    silent[950] = 1
+    silent.write('M.K.', 1080)
+    await attach([{ name: 'empty.mod', mimeType: 'application/octet-stream', buffer: silent }])
+    await choose('wav')
+    await click('[data-action=run]')
+    const audio = await save('.download')
+    assert.equal(audio.toString('ascii', 8, 12), 'WAVE')
+    assert.equal(audio.readUInt32LE(40), audio.length - 44)
+    assert.equal(audio.readUInt32LE(24), 44100)
     await click('[data-action=clear]')
     await attach([
       { name: 'message.txt', mimeType: 'text/plain', buffer: Buffer.from('Sample text') },
     ])
-    await page.locator('.row select').selectOption('docx')
+    await choose('docx')
     await click('[data-action=run]')
     const docx = await save('.download')
     await click('[data-action=clear]')
@@ -92,7 +128,7 @@ test(
         buffer: docx,
       },
     ])
-    await page.locator('.row select').selectOption('txt')
+    await choose('txt')
     await click('[data-action=run]')
     assert.equal((await save('.download')).toString(), 'Sample text')
     const pdf = async (width, picture) => {
@@ -193,7 +229,7 @@ test(
       [protectedMerge, 'merged password', 2],
     ]) {
       await attach([{ ...locked, buffer }])
-      await page.selectOption('.row select', asImage ? 'png' : 'txt')
+      await choose(asImage ? 'png' : 'txt')
       await click('[data-action=run]')
       // Requiring the prompt, rejecting an incorrect password, and successfully
       // opening with the expected one verifies protection independently of qpdf.

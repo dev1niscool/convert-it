@@ -39,3 +39,9 @@ ImageMagick for WebAssembly @imagemagick/magick-wasm 0.0.47 (Apache 2.0)
 https://github.com/dlemstra/magick-wasm/tree/b59a18831e1a3120cbc6934820d2f65a3d55f532
 See vendor/magick-LICENSE.txt and vendor/magick-NOTICE.txt for included
 libraries, versions, sources and license terms, including libheif and LibRaw.
+
+libopenmpt 0.8.11 (BSD 3-Clause, see vendor/openmpt/license.txt and license.*.txt)
+https://lib.openmpt.org/libopenmpt/
+Unmodified bin/wasm files from the official JavaScript release
+https://lib.openmpt.org/files/libopenmpt/dev/libopenmpt-0.8.11+release.dev.js.tar.gz
+SHA-256 4b8795d41d645049825eed5cc0135c5e2b9a10669e70086c5102c425b780ac4b

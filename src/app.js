@@ -1,3 +1,4 @@
+import { rawPCM, stillOutputs } from './media-formats.js'
 import { pickOutput, catalog } from './format-picker.js'
 import { sampleOutputs } from './image-formats.js'
 import { decorate, icon } from './icons.js'
@@ -110,7 +111,9 @@ function add(files) {
         queue().reduce((n, item) => n + item.file.size, file.size) > 350 * 1024 ** 2
       )
         throw Error('Merge up to 350 MiB at a time.')
-      const limit = ['Data', 'Documents'].includes(info.category) ? 16 : 250
+      const limit = ['Data', 'Documents', 'Tracker modules', 'Subtitles'].includes(info.category)
+        ? 16
+        : 250
       if (file.size > limit * 1024 ** 2)
         throw Error('The file exceeds the ' + limit + ' MiB limit.')
       const item = { file, ...info, to: info.outputs[0] }
@@ -194,9 +197,21 @@ function hints() {
       tips.add(
         'Raw pixels have no header. Keep the original width and height for opening the output.',
       )
-    if (['gif', 'ico', 'heics', 'heifs', 'apng', 'tiff', 'tif', 'mng'].includes(ext))
+    if (
+      ['gif', 'ico', 'heics', 'heifs', 'apng', 'tiff', 'tif', 'mng'].includes(ext) &&
+      !['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(to)
+    )
       tips.add('Only the first image is converted.')
-    if (category === 'Video' || category === 'Audio')
+    if (category === 'Tracker modules')
+      tips.add('Tracker modules render to stereo audio, up to 10 minutes per file.')
+    if (category === 'Video' && stillOutputs.includes(to))
+      tips.add('This saves the first video frame as an image.')
+    if (rawPCM.split(' ').includes(ext) || rawPCM.split(' ').includes(to) || ext === 'pcm')
+      tips.add('Raw PCM uses one channel at 44.1 kHz. PCM files use 16-bit little-endian samples.')
+    if (
+      ['Video', 'Audio', 'Subtitles'].includes(category) ||
+      ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(to)
+    )
       tips.add('The media engine downloads on first use. Large files can take several minutes.')
   }
   return [...tips].join(' ')

@@ -24,6 +24,12 @@ HEIC and HEIF photos open directly in the browser. JPG is the default output, wi
 
 The app loads ImageMagick WebAssembly on demand for formats the browser cannot handle directly. Only the first image or composite is converted. Camera RAW support varies by camera and codec. Rendered images can lose metadata, layers, HDR information and original color profiles. SVG exports embed a bitmap. Raw pixel exports such as RGB and CMYK require the image dimensions when opened.
 
+### Audio, video and subtitles
+
+Select an audio format to extract a video's first audio track, a still image to save the first frame, or a video format to transcode. Animated GIF and APNG can be exported as MP4, WebM, MOV, MKV or AVI. For other image exports only the first frame is used. The supported container extensions are listed in [media-formats.js](src/media-formats.js). Codec support depends on the included FFmpeg build and the tracks in each file. Raw PCM sample formats use mono at 44.1 kHz. A .pcm input is interpreted as signed 16-bit little-endian.
+
+Local subtitles such as SRT, WebVTT and ASS can be converted between timed text formats. Styling and positioning can change. Tracker modules such as MOD, XM, S3M and IT render to 44.1 kHz stereo audio using libopenmpt. Modules are limited to ten minutes and 16 MiB.
+
 ### Extreme compression
 
 Extreme automatically compares an optimized PDF with an image-only copy at up to 1,050 px and 34% JPEG quality. When the image-only version is smaller, the result is marked **Flattened**. Choose Minimal or Standard to retain existing selectable text. A scan without a text layer still requires OCR.
@@ -49,7 +55,7 @@ This supports standard PDF passwords. Certificate-based encryption and rights ma
 - Use a current browser with modules, canvas, WebAssembly and workers. Media conversion loads a large FFmpeg engine on demand. A browser can run out of memory below the nominal limits. Try smaller files or batches if this happens.
 - Maximum 100 files per batch, 250 MiB each, 16 MiB each for text, Word and structured data, 350 MiB total for merging and 400 MiB for ZIP assembly (1 MiB is 1,048,576 bytes).
 - PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Extreme may turn text, forms and links into images. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior.
-- DOCX and Markdown use plain text. PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Animated image inputs use the first frame. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
+- DOCX and Markdown use plain text. PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
 
 ## Development
 

@@ -1,14 +1,25 @@
+import {
+  audioInputs,
+  audioOutputs,
+  videoInputs,
+  videoOutputs,
+  subInputs,
+  subOutputs,
+} from './media-formats.js'
 import { imageInputs, imageOutputs, aliases } from './image-formats.js'
 export const groups = [
   ['Images', imageInputs, imageOutputs],
   ['PDFs', 'pdf', 'jpg png webp txt docx'],
   ['Documents', 'txt md docx', 'pdf txt docx'],
   ['Data', 'csv tsv json', 'json csv tsv txt pdf'],
-  ['Audio', 'mp3 wav m4a aac flac ogg oga opus aiff wma', 'mp3 wav flac ogg m4a opus aac'],
+  ['Audio', audioInputs, audioOutputs],
+  ['Video', videoInputs, videoOutputs],
+  ['Subtitles', subInputs, subOutputs],
+  // libopenmpt_get_supported_extensions, with PPM reserved for images.
   [
-    'Video',
-    'mp4 mov webm mkv avi m4v mpg mpeg wmv flv 3gp',
-    'mp4 webm mov mkv avi gif mp3 wav flac m4a ogg',
+    'Tracker modules',
+    'mptm mod s3m xm it 667 669 amf ams c67 cba dbm digi dmf dsm dsym dtm etx far fc fc13 fc14 fmt fst ftm imf ims ice j2b m15 mdl med mms mt2 mtm mus nst okt plm psm pt36 ptm puma rtm sfx sfx2 smod st26 stk stm stx stp symmod tcb gmc gtk gt2 ult unic wow xmf gdm mo3 oxm umx xpk mmcmp',
+    audioOutputs.replace('mp3 wav', 'wav mp3'),
   ],
 ].map(([category, from, to]) => ({ category, inputs: from.split(' '), outputs: to.split(' ') }))
 
@@ -17,10 +28,11 @@ export function formats(name) {
   const ext = extension(name)
   const group = groups.find((g) => g.inputs.includes(ext))
   if (!group) throw Error('Unsupported format. Check Supported formats for your options.')
+  const extra = ['apng', 'gif'].includes(ext) ? ['mp4', 'webm', 'mov', 'mkv', 'avi'] : []
   return {
     category: group.category,
     ext,
-    outputs: group.outputs.filter(
+    outputs: [...group.outputs, ...extra].filter(
       (x) =>
         x !== (group.category === 'Images' && Object.hasOwn(aliases, ext) ? aliases[ext] : ext),
     ),
