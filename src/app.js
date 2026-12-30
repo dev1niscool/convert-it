@@ -23,7 +23,6 @@ const pick = $('#files'),
 const queues = { convert: [], compress: [], merge: [] }
 let mode = 'convert',
   level = 'standard',
-  keepText = true,
   active = null,
   merged = null,
   dragIndex = null
@@ -206,7 +205,7 @@ function render() {
   const all = common.length
     ? `<label class="all">Convert all to ${selector(['', ...common], items.every((x) => x.to === items[0].to) ? items[0].to : '', 'Output for all files')}</label>`
     : ''
-  let hint =
+  const hint =
     mode === 'merge'
       ? count < 2
         ? 'Add at least two PDFs to merge.'
@@ -214,9 +213,7 @@ function render() {
       : mode === 'convert'
         ? hints()
         : level === 'extreme'
-          ? keepText
-            ? 'Existing text stays selectable and copyable. Image-only scans still need OCR.'
-            : 'Pages may become images if that saves space. Text selection, links and forms may be lost.'
+          ? ''
           : 'Shrinks embedded images while keeping text selectable.'
   workspace.innerHTML = `<div class="queue-head"><h2>${count} file${count === 1 ? '' : 's'}</h2>
     ${active ? '' : all + button('add', 'plus', 'Add files', 'add', true)}</div>
@@ -235,7 +232,6 @@ function render() {
           '</fieldset>'
         : ''
     }
-    ${mode === 'compress' && level === 'extreme' ? `<label class="keep-text"><input type="checkbox" id="keepText" ${keepText ? 'checked' : ''} ${active ? 'disabled' : ''}>Keep text selectable</label>` : ''}
     ${hint ? `<p class="hint">${hint}</p>` : ''}
     ${mergeResult ? `<p class="success">Merged ${count} files · ${size(mergeResult.blob.size)}${mergeResult.protected ? ' · Password protected' : ''}</p>` : ''}
     <div class="controls">
@@ -397,7 +393,6 @@ async function run(zip) {
         try {
           item.error = ''
           const data = await processFile(item, mode, level, signal, progress, {
-            keepText,
             ask: askPassword,
           })
           if (!signal.aborted) item.result = prepared(data)
@@ -439,20 +434,12 @@ workspace.addEventListener('click', (e) => {
   }
   if (action === 'remove') dispose(queue().splice(i, 1)[0])
   if (action === 'clear') queue().splice(0).forEach(dispose)
-  if (mode === 'compress' && !queue().length) keepText = true
   resetMerge()
   render()
 })
 workspace.addEventListener('change', (e) => {
   if (active) return
   const value = e.target.value
-  if (e.target.id === 'keepText') {
-    keepText = e.target.checked
-    queue().forEach(clearResult)
-    render()
-    $('#keepText').focus()
-    return
-  }
   if (e.target.name === 'level') {
     level = value
     queue().forEach(clearResult)
@@ -545,7 +532,7 @@ function showDialog(kind) {
       '<p>Convert It processes files in your browser. The app does not send your files, filenames or PDF passwords to a server, store them in browser storage, or use analytics.</p><h3>What loads online?</h3><p>GitHub Pages serves the site, fonts and conversion engines. It receives ordinary web requests including your IP address. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">GitHub privacy policy</a></p><h3>After conversion</h3><p>Clear a tool to remove its queue or reload the page to clear all tools. Files you download remain on your device. Conversion is not a malware scan. Only open files from sources you trust.</p><p><a href="./credits.txt" target="_blank" rel="noopener noreferrer">Third-party licenses and source</a></p>'
   } else {
     content.innerHTML =
-      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. Select an output for each file, then convert. Download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme keeps text selectable by default. Uncheck Keep text selectable to allow image-only pages when they save more space. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
+      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. Select an output for each file, then convert. Download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme uses image-only pages if they make the file smaller. Choose Minimal or Standard for copyable text. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
   }
   dialog.showModal()
 }

@@ -830,27 +830,6 @@ fieldset small {
     height: 32px;
   }
 }
-.keep-text,
-.protected-name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.keep-text {
-  margin: 20px 0 0;
-  font-weight: 650;
-  width: fit-content;
-  cursor: pointer;
-}
-.keep-text input {
-  accent-color: var(--accent);
-  margin: 0;
-  width: 18px;
-  height: 18px;
-}
-.keep-text + .hint {
-  margin: 6px 0 12px 28px;
-}
 #passwordDialog {
   width: min(446px, 94vw);
 }
@@ -858,6 +837,9 @@ fieldset small {
   margin-bottom: 16px;
 }
 .protected-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   border-radius: 10px;
   background: var(--soft);
   padding: 12px 14px;

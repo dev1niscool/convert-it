@@ -14,19 +14,19 @@ Convert local files, compress PDFs and combine documents in the browser. The sta
 | --- | ---: | ---: | --- |
 | Minimal | 2,500 px | 88% | Prioritize detail |
 | Standard | 1,580 px | 67% | Balance quality and size |
-| Extreme | 900 px | 36% | Recompress PDF streams and keep the original text layer. Optional flattening can save more space. |
+| Extreme | 900 px | 36% | Choose the smaller of the optimized PDF and an image-only copy. |
 
 The workflow draws on [p2r3/convert](https://github.com/p2r3/convert), [iLovePDF compression](https://www.ilovepdf.com/compress_pdf) and [iLovePDF merging](https://www.ilovepdf.com/merge_pdf). This is an independent implementation. Its settings and results are specific to this app.
 
-### Keeping text selectable
+### Extreme compression
 
-Extreme starts with **Keep text selectable** checked. It shrinks images and optimizes PDF streams while retaining native text and its character mappings. To favor a smaller file, uncheck the box. This also tries a page-image copy at up to 1,050 px and 34% JPEG quality. If that version wins, the result is marked **Flattened**. A scan without a text layer still requires OCR.
+Extreme automatically compares an optimized PDF with an image-only copy at up to 1,050 px and 34% JPEG quality. When the image-only version is smaller, the result is marked **Flattened**. Choose Minimal or Standard to retain existing selectable text. A scan without a text layer still requires OCR.
 
 ### Large scans
 
 The image optimizer accepts compatible JPEG and Flate images up to 100 megapixels. JPEGs are scaled during decoding where supported. Flate images are decoded a row at a time, including PNG prediction, so they do not need a full-size canvas. Compatible soft masks retain their original transparency. Extreme can render individual JPEG 2000, CMYK and other complex images and replace them with smaller RGB JPEGs while preserving page text. This conversion can change print colors. The browser's own limits still apply.
 
-With **Keep text selectable** off, the app also renders the original one page at a time. If accelerated rendering fails, it retries with software decoding. Only complete, smaller PDFs are eligible for download. If rendering fails twice, the app reports the problem and offers a smaller native result when available.
+Extreme renders the original one page at a time for its image-only copy. If accelerated rendering fails, it retries with software decoding. Only complete, smaller PDFs are eligible for download. If rendering fails twice, the app reports the problem and offers a smaller native result when available.
 
 ### Protected PDFs
 
@@ -42,7 +42,7 @@ This supports standard PDF passwords. Certificate-based encryption and rights ma
 
 - Use a current browser with modules, canvas, WebAssembly and workers. Media conversion loads a large FFmpeg engine on demand. A browser can run out of memory below the nominal limits. Try smaller files or batches if this happens.
 - Maximum 100 files per batch, 250 MiB each, 16 MiB each for text, Word and structured data, 350 MiB total for merging and 400 MiB for ZIP assembly (1 MiB is 1,048,576 bytes).
-- PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Optional flattening may rasterize text, forms and links. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior.
+- PDF size reductions depend on the document. Minimal and Standard preserve selectable text. Extreme may turn text, forms and links into images. Keep original signed or interactive files. Changes may invalidate signatures and merging may discard bookmarks and form behavior.
 - DOCX and Markdown use plain text. PDF text extraction requires selectable text. Non-Latin text may render as images when creating a PDF. Animated image inputs use the first frame. Video to audio requires an audio track. CSV and TSV output quote potentially executable spreadsheet formulas.
 
 ## Development

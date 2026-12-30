@@ -59,13 +59,15 @@ async function layeredScan(inverted = false) {
     ...(inverted ? { Decode: [1, 0, 1, 0, 1, 0] } : { Alternates: [] }),
   })
   const ref = context.register(image)
-  for (let i = 0; i < 2; i++) {
+  // Reuse the same inverted image often enough that the optimized
+  // document is smaller than a separate rendered copy of every page.
+  for (let i = 0; i < (inverted ? 6 : 2); i++) {
     const page = doc.addPage([600, 600])
     page.node.setXObject(PDFName.of('Scan'), ref)
     page.node.addContentStream(
       context.register(context.flateStream('q 600 0 0 600 0 0 cm /Scan Do Q')),
     )
-    if (inverted) page.drawText('Page ' + (i + 1), { x: 35, y: 540 })
+    page.drawText('Page ' + (i + 1), { x: 35, y: 540 })
   }
   return Buffer.from(await doc.save())
 }
@@ -124,12 +126,12 @@ test(
       Promise.try = undefined
       Uint8Array.fromHex = undefined
     })
-    const run = async (buffer, keepText) => {
+    const run = async (buffer, level = 'extreme') => {
       await page.goto(site)
       await page.click('[data-tool=compress]')
       await page.setInputFiles('#files', { name: 'scan.pdf', mimeType: 'application/pdf', buffer })
-      await page.check('[value=extreme]')
-      if (!keepText) await page.uncheck('#keepText')
+      await page.check('input[value=' + level + ']')
+      assert.equal(await page.locator('#workspace input[type=checkbox]').count(), 0)
       await page.click('[data-action=run]')
       await page.locator('.download,.error').first().waitFor()
     }
@@ -144,15 +146,15 @@ test(
     }
     await page.goto(site)
     const large = await photoScan(page)
-    await run(large, true)
+    await run(large, 'standard')
     assert.equal((await inspect(page, 1, await checkSize(large)))[0].text, 'Selectable label')
 
     const inverted = await layeredScan(true)
-    await run(inverted, true)
-    const originalText = await inspect(page, 2, await checkSize(inverted))
+    await run(inverted)
+    const originalText = await inspect(page, 6, await checkSize(inverted))
     assert.deepEqual(
       originalText.map((p) => p.text),
-      ['Page 1', 'Page 2'],
+      ['Page 1', 'Page 2', 'Page 3', 'Page 4', 'Page 5', 'Page 6'],
     )
 
     // Fail on the second page once. A successful retry must start from
@@ -166,19 +168,23 @@ test(
       }
     })
     const layered = await layeredScan()
-    await run(layered, false)
+    await run(layered)
     const result = await checkSize(layered)
     assert.match(await page.innerText('.success'), /Flattened/)
-    await inspect(page, 2, result)
+    const images = await inspect(page, 2, result)
+    assert.deepEqual(
+      images.map((p) => p.text),
+      ['', ''],
+    )
     assert.equal(await page.evaluate(() => window.encodes), 4)
 
     // Simulate the rendering module being unavailable and ensure a metadata
     // rewrite cannot conceal the failure as successful compression.
     await page.route('**/pdf.min.mjs', (route) => route.abort())
-    await run(layered, false)
+    await run(layered)
     assert.match(await page.innerText('.error'), /Could not render/)
     assert.equal(await page.locator('.download').count(), 0)
-    await run(layered, true)
+    await run(layered, 'standard')
     assert.equal(await page.locator('.success').count(), 0)
     assert.match(await page.innerText('.details'), /Original kept/)
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('.download')])

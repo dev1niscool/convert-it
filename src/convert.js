@@ -199,9 +199,8 @@ async function openProtected(file, signal, ask) {
     }
   }
 }
-async function compress(source, level, signal, progress, { keepText = true, ask }) {
+async function compress(source, level, signal, progress, ask) {
   const extreme = level === 'extreme'
-  const allowFlatten = extreme && !keepText
   const shrink = (file) =>
     worker({ task: 'compress', files: [file], level }, signal, (p) =>
       progress(p * (extreme ? 0.35 : 1)),
@@ -227,12 +226,12 @@ async function compress(source, level, signal, progress, { keepText = true, ask 
     } catch {
       signal.throwIfAborted()
     } // The native PDF is still a valid candidate.
-    progress(allowFlatten ? 0.45 : 0.95)
+    progress(0.45)
   }
   let best = compact.size < file.size ? compact : null,
     flattened = false
   let renderFailed = false
-  if (allowFlatten) {
+  if (extreme) {
     // Retry without accelerated decoding if a browser rejects a large scan.
     // Never publish a partial PDF or hide a rendering error as a tiny win.
     for (const portable of [false, true]) {
@@ -346,7 +345,7 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
   const { category, ext, outputs } = formats(file.name)
   const base = file.name.slice(0, -1 - ext.length) || 'converted'
   if (mode === 'compress') {
-    const result = await compress(file, level, signal, progress, options)
+    const result = await compress(file, level, signal, progress, options.ask)
     return { ...result, name: result.unchanged ? file.name : base + '-compressed.pdf' }
   }
   if (!outputs.includes(to)) throw Error('Unsupported output format.')

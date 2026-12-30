@@ -156,7 +156,11 @@ test(
     await click('[data-action=clear]')
     await attach([locked])
     await page.check('input[value=extreme]')
-    assert.equal(await page.isChecked('#keepText'), true)
+    assert.equal(await page.locator('#workspace input[type=checkbox]').count(), 0)
+    assert.doesNotMatch(
+      await page.innerText('#workspace'),
+      /Keep text selectable|Pages may become images/i,
+    )
     await click('[data-action=run]')
     await enter('incorrect')
     await page.waitForSelector('#passwordError:not(:empty)')
@@ -164,7 +168,8 @@ test(
     await enter('test PDF 🍊')
     const compressed = await save('a.download')
     assert.ok(compressed.length < locked.buffer.length)
-    await click('#keepText')
+    const flattened = (await page.innerText('.success')).includes('Flattened')
+    await page.check('input[value=standard]')
     assert.equal(await page.locator('.download').count(), 0)
     await click('[data-action=run]')
     await click('#cancelPassword')
@@ -180,15 +185,15 @@ test(
     await page.fill('#confirmPassword', 'merged password')
     await click('#submitPassword')
     const protectedMerge = await save('.controls a')
-    // Reopen both results through the independent PDF.js text reader.
+    // Reopen both results through the independent PDF.js reader.
     await click('[data-tool=convert]')
     await click('[data-action=clear]')
-    for (const [buffer, password, pages] of [
-      [compressed, 'test PDF 🍊', 1],
+    for (const [buffer, password, pages, asImage] of [
+      [compressed, 'test PDF 🍊', 1, flattened],
       [protectedMerge, 'merged password', 2],
     ]) {
       await attach([{ ...locked, buffer }])
-      await page.selectOption('.row select', 'txt')
+      await page.selectOption('.row select', asImage ? 'png' : 'txt')
       await click('[data-action=run]')
       // Requiring the prompt, rejecting an incorrect password, and successfully
       // opening with the expected one verifies protection independently of qpdf.
@@ -196,8 +201,10 @@ test(
       await page.waitForSelector('#passwordError:not(:empty)')
       assert.equal(await page.locator('.download').count(), 0)
       await enter(password)
-      const extracted = (await save('.download')).toString()
-      assert.equal(extracted.trim(), Array(pages).fill('Selectable text').join('\n\n'))
+      const extracted = await save('.download')
+      if (asImage) assert.equal(extracted.toString('ascii', 1, 4), 'PNG')
+      else
+        assert.equal(extracted.toString().trim(), Array(pages).fill('Selectable text').join('\n\n'))
       assert.equal(await page.inputValue('#pdfPassword'), '')
       await click('[data-action=clear]')
     }
