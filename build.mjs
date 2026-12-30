@@ -1,4 +1,4 @@
-import { cpSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, rmSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { gzipSync, gunzipSync } from 'node:zlib'
 
 rmSync('dist', { recursive: true, force: true })
@@ -80,3 +80,40 @@ copy('@e965/xlsx/xlsx.mjs', 'sheet/xlsx.mjs')
 copy('@e965/xlsx/dist/cpexcel.full.mjs', 'sheet/cpexcel.full.mjs')
 copy('@e965/xlsx/dist/xlsx.zahl.mjs', 'sheet/numbers.mjs')
 copy('@e965/xlsx/LICENSE', 'sheet/LICENSE.txt')
+
+copy('opentype.js/dist/opentype.min.mjs', 'font/opentype.mjs')
+copy('opentype.js/LICENSE', 'font/opentype-LICENSE.txt')
+copy('woff2-encoder/dist/index.js', 'font/woff2.js')
+copy('woff2-encoder/LICENSE', 'font/woff2-encoder-LICENSE.txt')
+// Only the geometry-related Three.js modules are shipped. Reuse fflate
+// and use relative module paths so the worker never needs a CDN.
+copy('three/build/three.core.js', 'three/three.core.js')
+copy('three/LICENSE', 'three/LICENSE.txt')
+const geometry = {
+  loaders: [
+    'OBJLoader',
+    'STLLoader',
+    'PLYLoader',
+    'GLTFLoader',
+    'FBXLoader',
+    'TDSLoader',
+    'VOXLoader',
+    'MD2Loader',
+  ],
+  exporters: ['OBJExporter', 'STLExporter', 'PLYExporter', 'GLTFExporter', 'USDZExporter'],
+  utils: ['SkeletonUtils', 'BufferGeometryUtils'],
+  curves: ['NURBSCurve', 'NURBSUtils'],
+}
+for (const [dir, files] of Object.entries(geometry)) {
+  mkdirSync('dist/vendor/three/' + dir, { recursive: true })
+  for (const name of files) {
+    const file = dir + '/' + name + '.js'
+    const text = readFileSync('node_modules/three/examples/jsm/' + file, 'utf8')
+    writeFileSync(
+      'dist/vendor/three/' + file,
+      text
+        .replaceAll("from 'three'", "from '../three.core.js'")
+        .replaceAll("'../libs/fflate.module.js'", "'../../fflate.js'"),
+    )
+  }
+}

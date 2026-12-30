@@ -71,3 +71,21 @@ https://git.sheetjs.com/SheetJS/sheetjs
 Browser modules from @e965/xlsx 0.20.3 matched the corresponding files
 in https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
 SHA-256 8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8
+
+Three.js 0.188.0 (MIT, see vendor/three/LICENSE.txt)
+https://github.com/mrdoob/three.js/tree/r188
+Selected ES modules with relative import paths and local fflate.
+
+opentype.js 2.0.2 (MIT, see vendor/font/opentype-LICENSE.txt)
+https://github.com/opentypejs/opentype.js
+woff2-encoder 2.0.0 (MIT, see vendor/font/woff2-encoder-LICENSE.txt)
+https://github.com/itskyedo/woff2-encoder
+Google WOFF2 and Brotli licenses are included under vendor/font.
+
+HEIC export uses libheif 1.23.7 (LGPL 3.0 or later) and Kvazaar 2.3.2 (BSD
+3-Clause). See vendor/heic/libheif-LICENSE.txt and kvazaar-LICENSE.txt.
+Corresponding sources, build inputs and instructions for relinking
+https://github.com/strukturag/libheif/releases/download/v1.23.7/libheif-1.23.7.tar.gz
+https://github.com/ultravideo/kvazaar/releases/download/v2.3.2/kvazaar-2.3.2.tar.gz
+https://github.com/dev1niscool/convert-it/blob/main/scripts/heic.cpp
+https://github.com/dev1niscool/convert-it/blob/main/scripts/build-heic.sh

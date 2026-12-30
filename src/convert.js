@@ -1,4 +1,6 @@
+import { compression, encoded, originalExtension } from './archive-formats.js'
 import { formats, uniqueName } from './formats.js'
+import { pdfImages, photoOutputs } from './image-formats.js'
 import { imageConvert, rasterizeSvg } from './images.js'
 
 function worker(job, signal, progress, engine = 'pdf') {
@@ -356,9 +358,27 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
     return { ...result, name: result.unchanged ? file.name : base + '-compressed.pdf' }
   }
   if (!outputs.includes(to)) throw Error('Unsupported output format.')
-  const name = base + '.' + to
+  const wrap = Object.hasOwn(compression, to)
+  const sourceName = wrap || (encoded.includes(to) && !encoded.includes(ext)) ? file.name : base
+  const restored = originalExtension(file.name)
+  const name = restored === to ? base : sourceName + '.' + to
   let blob
-  if (['Data', 'Spreadsheets'].includes(category)) {
+  if (wrap || ['Archives', 'Comic archives', 'Compressed files'].includes(category)) {
+    if (wrap && file.size > 128 * 1024 ** 2)
+      throw Error('Single-file compression supports files up to 128 MiB.')
+    const operation = wrap
+      ? 'wrap'
+      : category === 'Compressed files' && (to === 'bin' || to === restored)
+        ? 'unwrap'
+        : 'repack'
+    blob = await worker({ task: 'archive', file, ext, to, operation }, signal, progress, 'file')
+  } else if (encoded.includes(to) || encoded.includes(ext)) {
+    blob = await worker({ task: 'bytes', file, ext, to }, signal, progress, 'file')
+  } else if (category === '3D models') {
+    blob = await worker({ task: 'mesh', file, ext, to }, signal, progress, 'file')
+  } else if (category === 'Fonts') {
+    blob = await worker({ task: 'font', file, ext, to }, signal, progress, 'file')
+  } else if (['Data', 'Spreadsheets'].includes(category)) {
     const converted = await worker(
       {
         task: 'data',
@@ -375,8 +395,6 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
       to === 'pdf'
         ? await worker({ task: 'text', text: await converted.text() }, signal, progress)
         : converted
-  } else if (['Archives', 'Comic archives'].includes(category)) {
-    blob = await worker({ task: 'archive', file, ext, to }, signal, progress, 'file')
   } else if (category === 'Tracker modules') {
     const pcm = await worker(
       { file },
@@ -393,32 +411,58 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
             (p) => progress(0.5 + p * 0.5),
             'media',
           )
+  } else if (category === 'Video' && photoOutputs.includes(to)) {
+    const frame = await worker({ file, ext, to: 'png' }, signal, (p) => progress(0.55 * p), 'media')
+    blob = await worker(
+      { task: 'encodePhoto', file: frame },
+      signal,
+      (p) => progress(0.55 + 0.45 * p),
+      'file',
+    )
   } else if (
     ['Audio', 'Video', 'Subtitles'].includes(category) ||
     (['gif', 'apng'].includes(ext) && ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(to))
   ) {
     blob = await worker({ file, ext, to }, signal, progress, 'media')
   } else if (category === 'Images') {
-    const bitmap = ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'ico', 'avif'].includes(ext)
-    const vector = ext === 'svg' || ext === 'svgz'
-    if (vector) file = await rasterizeSvg(file, ext === 'svgz', signal)
+    // Convert packaged images and special codecs to a single raster before
+    // handing the pixels to another encoder. The original filename stays intact.
+    let input = ext
+    if (['svg', 'svgz'].includes(ext)) {
+      file = await rasterizeSvg(file, ext === 'svgz', signal)
+      input = 'png'
+    } else if (['kra', 'ora', 'icns'].includes(ext)) {
+      file = await worker({ task: 'unpackImage', file, ext }, signal, progress, 'file')
+      input = file.type === 'image/jp2' ? 'jp2' : 'png'
+    } else if (['jls', 'xwd'].includes(ext)) {
+      file = await worker({ file, ext, to: 'png' }, signal, progress, 'media')
+      input = 'png'
+    }
+    const bitmap = ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'].includes(input)
     const advanced = (target) =>
-      worker(
-        { task: 'image', file, ext: vector ? 'png' : ext, to: target },
-        signal,
-        progress,
-        'file',
-      )
-    if (to === 'pdf') {
+      worker({ task: 'image', file, ext: input, to: target }, signal, progress, 'file')
+    if (photoOutputs.includes(to) || to === 'icns') {
+      const image = bitmap ? file : await advanced('png')
+      const task = to === 'icns' ? 'icon' : 'encodePhoto'
+      blob = await worker({ task, file: image }, signal, progress, 'file')
+    } else if (['jls', 'xwd'].includes(to)) {
+      const image = input === 'png' ? file : await advanced('png')
+      blob = await worker({ file: image, ext: 'png', to }, signal, progress, 'media')
+    } else if (to === 'svgz') {
+      const svg = await advanced('svg')
+      blob = await new Response(svg.stream().pipeThrough(new CompressionStream('gzip'))).blob()
+    } else if (to === 'jpeg' || to === 'tif') {
+      blob = await advanced(to === 'jpeg' ? 'jpg' : 'tiff')
+    } else if (to === 'pdf') {
       let image = file,
         jpeg = false
-      if (!bitmap && !vector) {
+      if (!bitmap) {
         jpeg = ['heic', 'heif', 'heics', 'heifs', 'hif', 'jpe', 'jfif'].includes(ext)
         image = await advanced(jpeg ? 'jpg' : 'png')
       }
       blob = await worker({ task: 'pictures', files: [{ file: image, jpeg }] }, signal, progress)
-    } else if (vector && to === 'png') blob = file
-    else if ((bitmap || vector) && ['jpg', 'png', 'webp', 'bmp', 'ico'].includes(to)) {
+    } else if (input === 'png' && to === 'png') blob = file
+    else if (bitmap && ['jpg', 'png', 'webp', 'bmp', 'ico'].includes(to)) {
       try {
         blob = await imageConvert(file, to)
       } catch {
@@ -444,16 +488,31 @@ export async function processFile({ file, to }, mode, level, signal, progress, o
           progress(0.7 + 0.3 * p),
         )
       : converted
-  } else if (ext === 'pdf' && ['png', 'jpg', 'webp'].includes(to)) {
+  } else if (ext === 'pdf' && pdfImages.includes(to)) {
     const pages = []
+    let total = 0
     await readPDF(
       file,
       signal,
       async (page, n, count) => {
-        const rendered = await render(page, 4096, 2, to)
+        // Use a lossless intermediate for formats canvas cannot export.
+        const { file: pixels } = await render(page, 4096, 2, to === 'jpg' ? 'jpg' : 'png')
+        let image = pixels
+        if (!['jpg', 'png'].includes(to)) {
+          const task = photoOutputs.includes(to) ? 'encodePhoto' : 'image'
+          image = await worker(
+            { task, file: pixels, ext: 'png', to },
+            signal,
+            (part) => progress((n - 1 + part) / count),
+            'file',
+          )
+        }
+        total += image.size
+        if (count > 1 && total > 400 * 1024 ** 2)
+          throw Error('These page images would exceed the ZIP limit of 400 MiB. Try JPG or HEIC.')
         pages.push({
           name: base + '-' + String(n).padStart(String(count).length, '0') + '.' + to,
-          blob: rendered.file,
+          blob: image,
         })
         progress(n / count)
       },

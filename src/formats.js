@@ -1,6 +1,6 @@
 import { dataGroups } from './data-formats.js'
 import { rowsFromItems, records, delimited } from './tables.js'
-import { archiveGroups, archives } from './archive-formats.js'
+import { archiveGroups, archives, wrapping, originalExtension } from './archive-formats.js'
 import { documentGroups } from './document-formats.js'
 import {
   audioInputs,
@@ -10,15 +10,21 @@ import {
   subInputs,
   subOutputs,
 } from './media-formats.js'
-import { imageInputs, imageOutputs, aliases } from './image-formats.js'
+import { imageInputs, imageOutputs, aliases, pdfImages, photoOutputs } from './image-formats.js'
 export const groups = [
   ['Images', imageInputs, imageOutputs],
-  ['PDFs', 'pdf', 'jpg png webp txt docx'],
+  ['PDFs', 'pdf', [...pdfImages.slice(0, 3), 'txt', 'docx', ...pdfImages.slice(3)].join(' ')],
   ...documentGroups,
   ...archiveGroups,
+  [
+    '3D models',
+    'obj stl ply glb gltf fbx 3ds md2 vox off',
+    'glb obj stl ply gltf usdz 3mf off xyz wrl amf dae',
+  ],
+  ['Fonts', 'ttf otf woff woff2 ttc otc', 'woff2 woff ttf otf svg'],
   ...dataGroups,
   ['Audio', audioInputs, audioOutputs],
-  ['Video', videoInputs, videoOutputs],
+  ['Video', videoInputs, [videoOutputs, ...photoOutputs].join(' ')],
   ['Subtitles', subInputs, subOutputs],
   // libopenmpt_get_supported_extensions, with PPM reserved for images.
   [
@@ -39,13 +45,20 @@ export function formats(name) {
   const group = groups.find((g) => g.inputs.includes(ext))
   if (!group) throw Error('Unsupported format. Check Supported formats for your options.')
   const extra = ['apng', 'gif'].includes(ext) ? ['mp4', 'webm', 'mov', 'mkv', 'avi'] : []
+  const restored = originalExtension(name)
+  if (!['Archives', 'Comic archives', 'Compressed files', 'Binary data'].includes(group.category))
+    extra.push(...wrapping)
+  const choices = new Set([...(restored ? [restored] : []), ...group.outputs, ...extra])
   return {
     category: group.category,
     ext,
-    outputs: [...group.outputs, ...extra].filter(
-      (x) =>
-        x !== (group.category === 'Images' && Object.hasOwn(aliases, ext) ? aliases[ext] : ext),
-    ),
+    outputs: [...choices].filter((x) => {
+      if (x === ext || (ext === 'otf' && x === 'ttf')) return false
+      if (group.category !== 'Images') return true
+      const canonical = aliases[ext] || ext
+      if (['jpeg', 'tif'].includes(x)) return aliases[x] !== canonical
+      return x !== canonical
+    }),
   }
 }
 export function size(n) {
@@ -53,7 +66,8 @@ export function size(n) {
   return +(n / 1000 ** i).toFixed(i ? 2 : 0) + ' ' + ['B', 'KB', 'MB', 'GB'][i]
 }
 export function uniqueName(name, used) {
-  const dot = name.length - extension(name).length - 1
+  const suffix = extension(name)
+  const dot = suffix ? name.length - suffix.length - 1 : name.length
   let candidate = name
   for (let i = 2; used.has(candidate.toLowerCase()); i++)
     candidate = name.slice(0, dot) + ' (' + i + ')' + name.slice(dot)

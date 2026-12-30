@@ -888,8 +888,17 @@ fieldset small {
   width: 15px;
   height: 15px;
 }
+dialog[open]:has(.format-results),
+#content:has(.format-results) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+dialog[open]:has(.format-results) {
+  max-height: min(88dvh, 680px);
+}
 .format-results {
-  max-height: min(48svh, 430px);
+  max-height: min(54dvh, 470px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 1px 5px 5px 2px;
@@ -971,9 +980,17 @@ fieldset small {
     padding: 19px;
   }
   .format-results {
-    max-height: min(46dvh, 360px);
+    max-height: min(54dvh, 440px);
   }
   #content input {
     font-size: 16px;
+  }
+}
+@media (max-width: 370px) {
+  .format-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .format-grid button {
+    font-size: 13px;
   }
 }

@@ -1,13 +1,18 @@
+import { compression, encoded } from './archive-formats.js'
 import { rawPCM, stillOutputs } from './media-formats.js'
 import { pickOutput, catalog } from './format-picker.js'
-import { sampleOutputs } from './image-formats.js'
+import { pdfImages, photoOutputs, sampleOutputs } from './image-formats.js'
 import { decorate, icon } from './icons.js'
 import { groups, formats, size, extension } from './formats.js'
 import { processFile, merge, bundle, preview } from './convert.js'
 
 const $ = (s) => document.querySelector(s)
 const tools = {
-  convert: ['File Converter', 'Convert files between formats, right in your browser.', 'Convert'],
+  convert: [
+    'File Converter',
+    'Convert HEIC photos, videos, documents and more in your browser.',
+    'Convert',
+  ],
   compress: [
     'Compress PDF',
     'Make your PDFs smaller with three levels of compression.',
@@ -50,10 +55,13 @@ function switchTo(next) {
   $('#choose span').textContent = mode === 'convert' ? 'Choose files' : 'Choose PDFs'
   pick.accept =
     mode === 'convert'
-      ? groups
-          .flatMap((g) => g.inputs)
-          .map((ext) => '.' + ext)
-          .join(',')
+      ? [
+          'image/heic',
+          'image/heif',
+          'image/heic-sequence',
+          'image/heif-sequence',
+          ...groups.flatMap((g) => g.inputs.map((ext) => '.' + ext)),
+        ].join(',')
       : '.pdf,application/pdf'
   notice.textContent = ''
   render()
@@ -114,6 +122,8 @@ function add(files) {
       const limit = [
         'Data',
         'Spreadsheets',
+        'Fonts',
+        '3D models',
         'Documents',
         'Bibliographies',
         'Source code',
@@ -121,7 +131,8 @@ function add(files) {
         'Subtitles',
       ].includes(info.category)
         ? 16
-        : ['Archives', 'Comic archives'].includes(info.category)
+        : ['Archives', 'Comic archives', 'Compressed files'].includes(info.category) ||
+            ['icns', 'kra', 'ora'].includes(info.ext)
           ? 96
           : 250
       if (file.size > limit * 1024 ** 2)
@@ -198,10 +209,34 @@ function row(item, i) {
 function hints() {
   const tips = new Set()
   for (const { category, ext, to } of queue()) {
+    if (Object.hasOwn(compression, to)) {
+      tips.add(
+        'This wraps the original file in a compressed stream. Already compressed files may not shrink.',
+      )
+      continue
+    }
+    if (encoded.includes(to) || encoded.includes(ext)) {
+      tips.add('Base64 and hexadecimal convert raw bytes to or from text. Use files up to 32 MiB.')
+      continue
+    }
+    if (to === 'm4r') tips.add('Ringtones include up to the first 30 seconds.')
+
     if ((category === 'Documents' && to === 'pdf') || (ext === 'pdf' && to === 'docx'))
       tips.add('This conversion uses plain text. Layout and embedded images are omitted.')
-    else if (category === 'Documents' && !['txt'].includes(to) && ext !== 'txt')
+    else if (category === 'Documents' && to !== 'txt' && ext !== 'txt')
       tips.add('Document layout may change. Some images and interactive elements may be omitted.')
+    if (category === '3D models')
+      tips.add(
+        'Use a self-contained model. Exports keep static geometry. Textures, animation and material settings are omitted.',
+      )
+    if (category === 'Fonts') {
+      if (to === 'svg')
+        tips.add('SVG creates a preview of letters and numbers outlined in this font.')
+      if (to === 'otf')
+        tips.add('Converting outlines to OpenType may change kerning, hints or variations.')
+      if (['ttc', 'otc'].includes(ext))
+        tips.add('Only the first font in the collection is converted.')
+    }
     if (category === 'Spreadsheets')
       tips.add(
         'Only values from the first worksheet are converted. Formatting, formulas and macros are omitted.',
@@ -212,15 +247,25 @@ function hints() {
       ['csv', 'tsv', 'xlsx', 'ods', 'xls'].includes(to)
     )
       tips.add('For table output, use an object, a list of records or a list of rows.')
-    if (['Archives', 'Comic archives'].includes(category))
+    if (['Archives', 'Comic archives', 'Compressed files'].includes(category))
       tips.add(
         'Up to 5,000 files and 128 MiB expanded. Encrypted entries and links are unsupported. File permissions are reset.',
       )
     if (category === 'Source code')
       tips.add('Source files are exported as readable text or code listings. Code is never run.')
-    if (ext === 'pdf' && ['jpg', 'png', 'webp'].includes(to))
+    if (ext === 'pdf' && pdfImages.includes(to))
       tips.add('Multiple pages download as a ZIP of images.')
-    if (category === 'Images' && to === 'svg') tips.add('SVG output embeds the image as a bitmap.')
+    if (['kra', 'ora'].includes(ext))
+      tips.add('This uses the merged image stored in the project. Layers are omitted.')
+    if (ext === 'icns') tips.add('This uses the largest PNG or JPEG 2000 image in the icon.')
+    if (to === 'icns')
+      tips.add('The image is centered on transparent squares from 16 to 1,024 pixels.')
+    if (photoOutputs.includes(to))
+      tips.add(
+        'HEIC and HEIF use 8-bit HEVC. Transparent areas become white. Large photos may take a moment.',
+      )
+    if (category === 'Images' && ['svg', 'svgz'].includes(to))
+      tips.add('SVG output embeds the image as a bitmap.')
     if (category === 'Images' && sampleOutputs.split(' ').includes(to))
       tips.add(
         'Raw pixels have no header. Keep the original width and height for opening the output.',
@@ -232,7 +277,7 @@ function hints() {
       tips.add('Only the first image is converted.')
     if (category === 'Tracker modules')
       tips.add('Tracker modules render to stereo audio, up to 10 minutes per file.')
-    if (category === 'Video' && stillOutputs.includes(to))
+    if (category === 'Video' && (stillOutputs.includes(to) || photoOutputs.includes(to)))
       tips.add('This saves the first video frame as an image.')
     if (rawPCM.split(' ').includes(ext) || rawPCM.split(' ').includes(to) || ext === 'pcm')
       tips.add('Raw PCM uses one channel at 44.1 kHz. PCM files use 16-bit little-endian samples.')
@@ -587,16 +632,12 @@ function showDialog(kind) {
   }[kind]
   if (kind === 'formats') {
     catalog(dialog)
-    content.insertAdjacentHTML(
-      'beforeend',
-      '<h3>File limits</h3><p>Up to 100 files per batch, 350 MiB total for merging, 16 MiB per document, text, data, subtitle or tracker file, 96 MiB per archive and 250 MiB per other file. Available memory, browser support and media codecs affect conversion.</p><h3>Documents</h3><p>Conversions between PDFs and other documents use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p>',
-    )
   } else if (kind === 'privacy') {
     content.innerHTML =
       '<p>Convert It processes files in your browser. The app does not send your files, filenames or PDF passwords to a server, store them in browser storage, or use analytics.</p><h3>What loads online?</h3><p>GitHub Pages serves the site, fonts and conversion engines. It receives ordinary web requests including your IP address. <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener noreferrer">GitHub privacy policy</a></p><h3>After conversion</h3><p>Clear a tool to remove its queue or reload the page to clear all tools. Files you download remain on your device. Conversion is not a malware scan. Only open files from sources you trust.</p><p><a href="./credits.txt" target="_blank" rel="noopener noreferrer">Third-party licenses and source</a></p>'
   } else {
     content.innerHTML =
-      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. Select an output for each file, then convert. Download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme uses image-only pages if they make the file smaller. Choose Minimal or Standard for copyable text. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
+      '<h3>Convert files</h3><p>Drop files onto the page or use Choose files. HEIC photos default to JPG. Select the output format next to a file to search for alternatives, or use Convert all to for a batch. Convert and download individually or save the batch as a ZIP.</p><h3>Compress PDFs</h3><p>Minimal prioritizes quality. Standard balances quality and size. Extreme uses image-only pages if they make the file smaller. Choose Minimal or Standard for copyable text. If a file would grow, the app keeps the original.</p><h3>Merge PDFs</h3><p>Add two or more PDFs. Drag them or use the arrows to arrange them from top to bottom, then merge and download. Bookmarks, forms and signatures may change.</p><h3>Work locally</h3><p>Keep this tab open during conversion. Each tool remembers its files until you clear it or reload the page.</p>'
   }
   dialog.showModal()
 }

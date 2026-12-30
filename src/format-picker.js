@@ -1,3 +1,4 @@
+import { wrapping } from './archive-formats.js'
 import { formats, groups } from './formats.js'
 
 const names = {
@@ -9,9 +10,14 @@ const names = {
   bmp: 'Bitmap',
   tiff: 'TIFF image',
   ico: 'Windows icon',
+  icns: 'macOS icon',
+  jls: 'JPEG-LS',
+  xwd: 'X Window Dump',
+  kra: 'Krita drawing',
+  ora: 'OpenRaster drawing',
   cur: 'Windows cursor',
   heic: 'iPhone photo',
-  heif: 'High Efficiency Image File',
+  heif: 'High Efficiency Image File · iPhone photo',
   avif: 'AV1 image',
   svg: 'Scalable Vector Graphics',
   jxl: 'JPEG XL',
@@ -77,6 +83,25 @@ const names = {
   'tar.zst': 'Zstandard tarball',
   iso: 'ISO 9660 disc image',
   gz: 'Gzip',
+  bz2: 'Bzip2',
+  xz: 'XZ compression',
+  zst: 'Zstandard',
+  lz4: 'LZ4 compression',
+  lz: 'Lzip',
+  z: 'UNIX compress',
+  bin: 'Binary data',
+  b64: 'Base64',
+  hex: 'Hexadecimal',
+  m4r: 'iPhone ringtone',
+  alac: 'Apple Lossless',
+  ttf: 'TrueType font',
+  otf: 'OpenType font',
+  woff: 'Web Open Font Format',
+  woff2: 'Web Open Font Format 2',
+  obj: 'Wavefront 3D mesh',
+  stl: '3D printing mesh',
+  glb: 'Binary glTF model',
+  usdz: 'Apple USDZ model',
   '7z': '7-Zip archive',
 }
 function match(ext, q) {
@@ -113,10 +138,13 @@ export function pickOutput(dialog, choices, selected, choose) {
     const q = query(input)
     const exact = choices.filter((x) => x === q)
     const other = alphabetic(choices.filter((x) => x !== q && match(x, q)))
+    const usual = choices.filter((x) => !wrapping.includes(x))
+    const packs = choices.filter((x) => wrapping.includes(x))
     results.innerHTML = q
       ? grid('Matching formats', [...exact, ...other], selected)
-      : grid('Popular', choices.slice(0, 8), selected) +
-        grid('More formats', alphabetic(choices.slice(8)), selected)
+      : grid('Popular', usual.slice(0, 8), selected) +
+        grid('More formats', alphabetic(usual.slice(8)), selected) +
+        grid('Compress or encode', packs, selected)
     if (!results.childElementCount) empty(results)
     results.scrollTop = 0
   }
@@ -144,6 +172,8 @@ export function pickOutput(dialog, choices, selected, choose) {
 
 export function catalog(dialog) {
   const { input, results } = searchRoot(dialog, 'Supported formats', 'Search formats, e.g. HEIC')
+  results.tabIndex = 0
+  results.setAttribute('aria-label', 'Supported formats and limits')
   const allInputs = new Set(groups.flatMap((g) => g.inputs))
   const allOutputs = new Set(groups.flatMap((g) => g.outputs))
   const root = results.parentNode
@@ -168,6 +198,9 @@ export function catalog(dialog) {
         items.length ? `<p><b>${label}</b> ${items.join(', ').toUpperCase()}</p>` : ''
       content += `<details ${q ? 'open' : ''}><summary>${category}<span>${inputs.length} in · ${outputs.length} out</span></summary>${text('From', inputs)}${text('To', outputs)}</details>`
     }
+    if (!q)
+      content +=
+        '<details><summary>File limits</summary><p>Up to 100 files per batch, 350 MiB total for merging, 16 MiB per document, text, data, font, 3D model, subtitle or tracker file, 96 MiB per archive, compressed file, ICNS, KRA or ORA and 250 MiB per other file. Single-file compression accepts up to 128 MiB. Base64 and hexadecimal accept up to 32 MiB. Available memory, browser support and media codecs affect conversion.</p></details><details><summary>PDF details</summary><p>Conversions between PDFs and other documents use plain text. Scans need OCR to extract text. Enter the PDF password when prompted. Compressed files keep their password. Protected merges require a new password. Other converted formats are unprotected.</p></details>'
     results.innerHTML = content
     if (!content) empty(results)
     results.scrollTop = 0

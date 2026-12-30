@@ -50,6 +50,22 @@ const audio = {
   alp: 'adpcm_ima_alp alp -ar 22050 -ac 1',
   apm: 'adpcm_ima_apm apm',
   wsaud: 'adpcm_ima_ws wsaud -ac 1',
+  alac: 'alac ipod',
+  m4r: 'aac ipod -b:a 192k -t 30',
+  f4a: 'aac f4v -b:a 192k',
+  oga: 'libvorbis ogg -q:a 5',
+  aif: 'pcm_s16be aiff',
+  aifc: 'pcm_s16le aiff',
+  pcm: 'pcm_s16le s16le -ac 1 -ar 44100',
+  sln: 'pcm_s16le s16le -ac 1 -ar 8000',
+  sln16: 'pcm_s16le s16le -ac 1 -ar 16000',
+  sln48: 'pcm_s16le s16le -ac 1 -ar 48000',
+  ra: 'real_144 rm -ar 8000 -ac 1',
+  daud: 'pcm_s24daud daud -ar 96000 -ac 6',
+  argo_asf: 'adpcm_argo argo_asf -ar 22050 -ac 1',
+  ec3: 'eac3 eac3 -ar 48000 -b:a 256k',
+  aptx_hd: 'aptx_hd aptx_hd -ar 48000 -ac 2',
+
   ...Object.fromEntries(
     rawPCM.split(' ').map((key) => [key, 'pcm_' + key + ' ' + key + ' -ac 1 -ar 44100']),
   ),
@@ -94,9 +110,28 @@ const video = {
   h263: 'h263 - h263 -r 25',
   dirac: 'vc2 - dirac -strict -2',
   flm: 'rawvideo - filmstrip -pix_fmt rgba',
+  dnxhd: 'dnxhd - dnxhd -pix_fmt yuv422p -r 25 -b:v 90M',
+  gxf: 'mpeg2video pcm_s16le gxf -r 25 -ar 48000 -ac 1 -q:v 3',
+  dvd: 'mpeg2video ac3 dvd -r 25 -ar 48000 -q:v 3',
+  svcd: 'mpeg2video mp2 svcd -r 25 -ar 44100 -q:v 4',
+  vcd: 'mpeg1video mp2 vcd -r 25 -ar 44100 -b:v 1150k',
+  wtv: 'mpeg2video ac3 wtv -r 25 -ar 48000 -q:v 4',
+  amv: 'amv adpcm_ima_amv amv -r 15 -ar 22050 -ac 1 -block_size 1470 -pix_fmt yuvj420p',
+  cpk: 'cinepak pcm_s16be_planar film_cpk -ar 22050 -ac 1',
+  psp: 'libx264 aac psp -r 30 -ac 2 -ar 44100',
+  a64: 'a64multi - a64 -pix_fmt gray',
+  m2t: 'mpeg2video mp2 mpegts -r 25 -ar 48000 -q:v 3',
+  mjpeg: 'mjpeg - mjpeg -q:v 4',
+  '3gpp': 'libx264 aac 3gp',
+  '3gpp2': 'libx264 aac 3g2',
+  mj2: 'jpeg2000 - mov -brand mjp2 -tag:v mjp2',
 }
 const frames = {
   jpg: 'mjpeg',
+  jls: 'jpegls',
+  xwd: 'xwd',
+  pix: 'alias_pix',
+  phm: 'phm',
   png: 'png',
   bmp: 'bmp',
   tiff: 'tiff',
@@ -132,18 +167,20 @@ const words = (s) => [...new Set(s.trim().split(/\s+/))].join(' ')
 // Local containers and elementary streams. No playlists, device inputs or
 // scripts. Some containers may hold tracks this FFmpeg build cannot decode.
 export const audioInputs =
-  words(`mp3 wav m4a aac flac ogg oga opus aiff aif aifc wma alac m4b adts weba mka
+  words(`mp3 wav m4a aac flac ogg oga opus aiff aif aifc wma alac m4b m4r f4a argo_asf adts weba mka
  au snd ac3 eac3 ec3 mp1 mp2 mpga mpa m2a mpc mpc8 mpp ape tak wv tta shn mlp truehd thd dts dtshd dtsma dca spdif
  caf w64 wave bwf rf64 amb voc ircam sf sox wve gsm toast g722 g723 g726 g726le g728 g729 ilbc lbc sbc aptx aptxhd aptx_hd amr awb amrnb amrwb msbc
  alaw mulaw ulaw al ul sw uw sb ub pcm sln sln16 sln48 dfpwm latm loas adx ast dff dsf wsd dss qcp qoa ra spx vqf vql vqe oma omg aa3 at3 atrac3
  8svx 16sv iff acm act adf adp dtk ads ss2 aea afc aix alp apc apm avr bcstm bfstm brstm binka bonk 302 daud dcstr derf epaf fap fsb fwse genh hca hcom iss kvag mca mmf msf mtaf musx nsp osq pvf redspark rka rsd rso scd sdns sds sdx sol sph nist sphere svag vag vidc vpk way wady wsaud wavarc wa xa xmd xvag xwma ${rawPCM}`)
 export const videoInputs =
-  words(`mp4 mov webm mkv avi m4v mpg mpeg wmv flv 3gp 3g2 3gpp 3gpp2 qt f4v m2t m2ts mts ts tp trp tts mpegts vob vro tod m1v m2v mpv mpv2 mpe mpeg1 mpeg2 mpeg4 ogv ogm ogx mk3d av1 avc h26l h264 264 hevc h265 265 h261 h263 vvc h266 266 obu ivf y4m yuv4mpegpipe mj2 mjpeg mjpg mxf gxf dv dvr-ms dvr rm rmvb rmhd asf wtv ismv ism nut nuv amv roq flm smjpeg dirac drc dnxhd dnxhr vc1 vc1test
+  words(`mp4 mov webm mkv avi m4v dvd vcd svcd psp mpg mpeg wmv flv 3gp 3g2 3gpp 3gpp2 qt f4v m2t m2ts mts ts tp trp tts mpegts vob vro tod m1v m2v mpv mpv2 mpe mpeg1 mpeg2 mpeg4 ogv ogm ogx mk3d av1 avc h26l h264 264 hevc h265 265 h261 h263 vvc h266 266 obu ivf y4m yuv4mpegpipe mj2 mjpeg mjpg mxf gxf dv dvr-ms dvr rm rmvb rmhd asf wtv ismv ism nut nuv amv roq flm smjpeg dirac drc dnxhd dnxhr vc1 vc1test
  3dostr 4xm anm avs2 avs3 bfi bik bk2 bink bmv c93 cdxl cdg cine dfa dhav dav dxa ea ea_cdata cpk fli flc flic frm gdv hnm hxvs idcin idf ifv ipu iv8 ivr jv kux lmlm4 lvf lxf mgsts mlv mm mods moflex mve mv mvi mxg nc nsv paf pdv pmp pva r3d rl2 rpl sdr2 ser sga siff imx smk smush san str thp tmv ty usm vmd viv vivo vqa wsvqa xmv yop`)
 export const subInputs = words(
   'srt vtt webvtt ass ssa lrc smi sami sub scc mpl2 mpl pjs jss aqt rt sbv subviewer mpsub',
 )
 const forced = {
+  jls: 'jpegls_pipe',
+  xwd: 'xwd_pipe',
   dtk: 'adp',
   ss2: 'ads',
   al: 'alaw -ac 1 -ar 8000',
@@ -224,10 +261,18 @@ export function mediaArgs(ext, to) {
       h263: 'scale=352:288:force_original_aspect_ratio=decrease,pad=352:288:(ow-iw)/2:(oh-ih)/2',
       h261: 'scale=352:288:force_original_aspect_ratio=decrease,pad=352:288:(ow-iw)/2:(oh-ih)/2',
       roq: 'pad=ceil(iw/16)*16:ceil(ih/16)*16',
+      dnxhd: 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2',
+      gxf: 'scale=720:576:force_original_aspect_ratio=decrease,pad=720:576:(ow-iw)/2:(oh-ih)/2',
+      dvd: 'scale=720:576:force_original_aspect_ratio=decrease,pad=720:576:(ow-iw)/2:(oh-ih)/2',
+      svcd: 'scale=480:576:force_original_aspect_ratio=decrease,pad=480:576:(ow-iw)/2:(oh-ih)/2',
+      vcd: 'scale=352:288:force_original_aspect_ratio=decrease,pad=352:288:(ow-iw)/2:(oh-ih)/2',
+      amv: 'scale=160:128:force_original_aspect_ratio=decrease,pad=160:128:(ow-iw)/2:(oh-ih)/2',
+      psp: 'scale=480:272:force_original_aspect_ratio=decrease,pad=480:272:(ow-iw)/2:(oh-ih)/2',
+      a64: 'scale=320:200:force_original_aspect_ratio=decrease,pad=320:200:(ow-iw)/2:(oh-ih)/2',
     }
     args.push('-map', '0:v:0', '-c:v', codec, '-vf', special[to] || 'pad=ceil(iw/2)*2:ceil(ih/2)*2')
-    if (!['gif', 'apng', 'webp', 'flm'].includes(to))
-      args.push('-pix_fmt', ['mjpg', 'smjpeg'].includes(to) ? 'yuvj420p' : 'yuv420p')
+    if (!['gif', 'apng', 'webp', 'flm', 'dnxhd', 'amv', 'a64', 'cpk'].includes(to))
+      args.push('-pix_fmt', ['mjpg', 'mjpeg', 'smjpeg'].includes(to) ? 'yuvj420p' : 'yuv420p')
     if (codec === 'libx264') args.push('-preset', 'ultrafast', '-crf', '23')
     if (sound === '-') args.push('-an')
     else args.push('-map', '0:a:0?', '-c:a', sound)

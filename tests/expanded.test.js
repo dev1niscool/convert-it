@@ -15,6 +15,7 @@ test('all listed routes have unambiguous, unique extension names', () => {
   }
   assert.equal(formats('archive.TAR.GZ').ext, 'tar.gz')
   assert.equal(uniqueName('a.tar.gz', new Set(['a.tar.gz'])), 'a (2).tar.gz')
+  assert.equal(uniqueName('name', new Set(['name'])), 'name (2)')
   assert.ok(formats('photo.HEIC').outputs.includes('jpg'))
   assert.ok(formats('audio.flac').outputs.includes('opus'))
   assert.ok(formats('video.avi').outputs.includes('mp4'))
@@ -23,7 +24,7 @@ test('all listed routes have unambiguous, unique extension names', () => {
 
 const site = process.env.SITE_URL
 test(
-  'local document, spreadsheet, data and archive round trips',
+  'local document, spreadsheet, data, archive, font and 3D model round trips',
   { skip: !site, timeout: 180000 },
   async (t) => {
     const browser = await chromium.launch({
@@ -90,6 +91,12 @@ test(
     const workbook = await convert('sheet.csv', rows, 'xlsx')
     const sheet = Buffer.from(unzipSync(workbook)['xl/worksheets/sheet1.xml']).toString()
     assert.doesNotMatch(sheet, /<f[ >]/)
+    const table = (
+      await convert('table.csv', 'Note,Value\nText,<script>alert(1)</script>', 'html')
+    ).toString()
+    assert.match(table, /Content-Security-Policy/)
+    assert.match(table, /&lt;script&gt;/)
+    assert.doesNotMatch(table, /<script>/)
     const ods = await convert('sheet.xlsx', workbook, 'ods')
     assert.equal(
       (await convert('sheet.ods', ods, 'csv')).toString(),
@@ -114,6 +121,47 @@ test(
       'tar',
       /unsafe|unsupported/i,
     )
+    const compressed = await convert('table.csv', rows, 'zst')
+    assert.equal((await convert('table.csv.zst', compressed, 'csv')).toString(), rows)
+    const b64 = await convert('data.bin', Buffer.from([0, 1, 42, 255]), 'b64')
+    assert.equal((await convert('data.b64', b64, 'hex')).toString(), '00012aff')
+    assert.deepEqual(await convert('data.bin.b64', b64, 'bin'), Buffer.from([0, 1, 42, 255]))
+    const font = await readFile(
+      new URL(
+        '../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2',
+        import.meta.url,
+      ),
+    )
+    const packed = await convert('font.woff2', font, 'woff')
+    assert.equal(packed.toString('ascii', 0, 4), 'wOFF')
+    const ttf = await convert('font.woff', packed, 'ttf')
+    assert.equal(ttf.readUInt32BE(), 0x10000)
+    const tetra = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n'
+    const glb = await convert('shape.obj', tetra, 'glb')
+    assert.equal(glb.toString('ascii', 0, 4), 'glTF')
+    const stl = await convert('shape.glb', glb, 'stl')
+    assert.equal(stl.readUInt32LE(80), 4)
+    const mesh = (await convert('shape.stl', stl, 'obj')).toString()
+    assert.equal(mesh.match(/^f /gm).length, 4)
+    const external = {
+      asset: { version: '2.0' },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5126,
+          count: 3,
+          type: 'VEC3',
+          min: [0, 0, 0],
+          max: [1, 1, 1],
+        },
+      ],
+      bufferViews: [{ buffer: 0, byteLength: 36 }],
+      buffers: [{ uri: 'https://example.invalid/vertices.bin', byteLength: 36 }],
+    }
+    await convert('model.gltf', JSON.stringify(external), 'stl', /self-contained/)
     assert.deepEqual(issues, [])
   },
 )

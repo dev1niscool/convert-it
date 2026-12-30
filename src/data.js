@@ -1,5 +1,5 @@
 import { dataConvert, parseRows } from './formats.js'
-import { records, rowsFromItems, delimited } from './tables.js'
+import { records, rowsFromItems, delimited, cell, checkTable } from './tables.js'
 import { structured } from './data-formats.js'
 
 const lines = ['jsonl', 'ndjson']
@@ -37,6 +37,27 @@ const escape = (s) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
+
+// Render only plain cell values. A link, formula or snippet of HTML in
+// a spreadsheet must stay inert when the downloaded table is opened.
+function htmlTable(rows) {
+  checkTable(
+    rows.length,
+    rows.reduce((width, row) => Math.max(width, row.length), 0),
+  )
+  const header =
+    '<!doctype html><html><head><meta charset="utf-8">' +
+    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; base-uri 'none'; form-action 'none'\">" +
+    '<title>Table</title></head><body><table border="1">'
+  const body = rows
+    .map(
+      (row) =>
+        '<tr>' + row.map((value) => '<td>' + escape(cell(value)) + '</td>').join('') + '</tr>',
+    )
+    .join('\n')
+  return new Blob([header, body, '</table></body></html>'], { type: 'text/html;charset=utf-8' })
+}
+
 function xml(value) {
   if (value === null) return '<null/>'
   if (Array.isArray(value))
@@ -106,6 +127,7 @@ export async function convertData({ file, ext, to, spreadsheet }) {
   if (structured.split(' ').includes(to) || to === 'xml')
     return plain(await serialize(rows ? records(rows) : data, to))
   rows ??= rowsFromItems(data)
+  if (to === 'html') return htmlTable(rows)
   if (['csv', 'tsv', 'txt'].includes(to)) return plain(delimited(rows, to === 'csv' ? ',' : '\t'))
   const { writeSheet } = await import('./sheets.js')
   return writeSheet(rows, to)

@@ -14,9 +14,12 @@
     "@imagemagick/magick-wasm": "0.0.47",
     "confbox": "0.3.2",
     "fflate": "0.8.4",
+    "opentype.js": "2.0.2",
     "pandoc-wasm": "1.2.0",
     "pdf-lib": "1.17.1",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "three": "0.188.0",
+    "woff2-encoder": "2.0.0"
   },
   "private": true,
   "devDependencies": {

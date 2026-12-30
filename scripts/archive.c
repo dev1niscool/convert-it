@@ -55,7 +55,7 @@ static int safe_path(const char *path) {
     }
 }
 
-static void enable_readers(struct archive *a) {
+static void enable_filters(struct archive *a) {
     // Opt in to compiled-in formats only. No disk, programs, links or playlists.
     archive_read_support_filter_none(a);
     archive_read_support_filter_gzip(a);
@@ -69,6 +69,10 @@ static void enable_readers(struct archive *a) {
     archive_read_support_filter_rpm(a);
     archive_read_support_filter_uu(a);
 
+}
+
+static void enable_readers(struct archive *a) {
+    enable_filters(a);
     archive_read_support_format_7zip(a);
     archive_read_support_format_ar(a);
     archive_read_support_format_cab(a);
@@ -195,5 +199,55 @@ done:
     if (in) archive_read_free(in);
     free(file.data);
     for (size_t i = 0; i < entries; ++i) free(names[i]);
+    return error;
+}
+
+// Raw compression stores one unmodified byte stream, without a TAR archive.
+EMSCRIPTEN_KEEPALIVE const char *wrap(const void *bytes, size_t length, const char *filter) {
+    const char *error = "";
+    struct archive *out = archive_write_new();
+    struct archive_entry *entry = archive_entry_new();
+    if (!out || !entry || length > MAX_EXPANDED)
+        STOP("Single-file compression supports files up to 128 MiB.");
+    if (archive_write_set_format_raw(out) != ARCHIVE_OK ||
+        compressor(out, filter) != ARCHIVE_OK)
+        STOP("Unsupported compression.");
+    archive_write_set_bytes_in_last_block(out, 1);
+    archive_entry_set_filetype(entry, AE_IFREG);
+    archive_entry_set_pathname(entry, "data");
+    archive_entry_set_size(entry, length);
+    if (archive_write_open(out, NULL, NULL, write_block, NULL) != ARCHIVE_OK ||
+        archive_write_header(out, entry) != ARCHIVE_OK ||
+        archive_write_data(out, bytes, length) != (la_ssize_t)length ||
+        archive_write_finish_entry(out) != ARCHIVE_OK ||
+        archive_write_close(out) != ARCHIVE_OK)
+        STOP("Unable to compress this file.");
+done:
+    if (out && *error) archive_write_fail(out);
+    if (entry) archive_entry_free(entry);
+    if (out) archive_write_free(out);
+    return error;
+}
+
+EMSCRIPTEN_KEEPALIVE const char *unwrap(const void *bytes, size_t length) {
+    const char *error = "";
+    struct archive *in = archive_read_new();
+    struct archive_entry *entry = NULL;
+    unsigned char chunk[65536];
+    la_ssize_t count;
+    if (!in) STOP("Not enough memory.");
+    enable_filters(in);
+    archive_read_support_format_raw(in);
+    if (archive_read_open_memory(in, bytes, length) != ARCHIVE_OK ||
+        archive_read_next_header(in, &entry) != ARCHIVE_OK ||
+        archive_filter_code(in, 0) == ARCHIVE_FILTER_NONE)
+        STOP("This file is not a compressed stream.");
+    while ((count = archive_read_data(in, chunk, sizeof chunk)) > 0)
+        if (!append(&result, chunk, (size_t)count, MAX_EXPANDED))
+            STOP("Expanded files must be 128 MiB or smaller.");
+    if (count < 0 || archive_read_close(in) != ARCHIVE_OK)
+        STOP("Cannot read the complete compressed stream.");
+done:
+    if (in) archive_read_free(in);
     return error;
 }
